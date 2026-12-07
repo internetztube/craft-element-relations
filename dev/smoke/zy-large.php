@@ -117,6 +117,11 @@ return function (array $ctx): void {
         }
         $insert(Table::ELEMENTS_SITES, array_map(fn(array $p): array => $placedRow(...$p), $placements));
         $insert(CacheRecord::TABLE, array_map(fn(array $p): array => $cacheRow(...$p), $placements));
+        // written in bulk a moment ago: the planner's statistics (refreshed in the background, late on a slow
+        // machine) would still describe the small tables, and a plan made for those can take the better part of an hour
+        foreach ([Table::ELEMENTS, Table::ELEMENTS_SITES, Table::ENTRIES, CacheRecord::TABLE] as $bulkTable) {
+            DB::statement((DB::isPgsql() ? 'ANALYZE ' : 'ANALYZE TABLE ') . DB::connection()->getQueryGrammar()->wrapTable($bulkTable));
+        }
         echo sprintf("  (fixtures written in %.1f s)\n", microtime(true) - $started);
 
         /** Runs one path; its error (not a crash of the whole file) is what the check reports. */
