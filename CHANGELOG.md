@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 - The notices of a replacement showed text keys (“replace-running”, “replace-undo”) instead of their text on Craft 6.
+- The “Used anywhere” filter could show an element as unused for up to an hour after something started using it.
+- A large replacement or rollback that had to continue in a second batch failed (“Serialization of 'Closure' is not allowed”).
+- After a replacement on the command line, the hint for rolling back named the Craft 5 command.
 
 ## 5.0.0-alpha.1 - 2026-10-23
 

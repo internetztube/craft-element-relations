@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Impostazioni globali di SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Ricostruisce la cache delle relazioni di ogni elemento, in attività della coda. Da usare dopo modifiche manuali al database.',
     'utility-form-rebuild-cache-button-label' => 'Ricostruisci la cache',
     'utility-form-rebuild-cache-success-notice' => 'La ricostruzione è in coda.',

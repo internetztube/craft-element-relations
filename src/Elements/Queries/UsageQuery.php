@@ -564,7 +564,7 @@ class UsageQuery extends ElementQuery
         }
         $rows = array_values(array_map(fn(\stdClass $row): array => ['id' => (int)$row->id, 'siteId' => (int)$row->siteId], $items));
         // the element type of each row (not selected by the base query, which Craft's search reuses as a subquery)
-        /** @var array<int, string> $types */
+        /** @var array<int, class-string<ElementInterface>> $types registered types only: the query lists no others */
         $types = $rows ? DB::table(Table::ELEMENTS)->whereIntegerInRaw('id', array_column($rows, 'id'))->pluck('type', 'id')->all() : [];
 
         $idsByTypeAndSite = [];
@@ -575,9 +575,6 @@ class UsageQuery extends ElementQuery
 
         $elements = [];
         foreach ($idsByTypeAndSite as $type => $sites) {
-            if (!is_subclass_of($type, ElementInterface::class)) {
-                continue;
-            }
             foreach ($sites as $siteId => $ids) {
                 $loaded = ElementRelations::find($type)->id($ids)->siteId($siteId)->status(null)->drafts(null)
                     ->provisionalDrafts(null)->revisions(null)->trashed(null)->all();

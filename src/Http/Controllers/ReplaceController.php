@@ -259,10 +259,9 @@ class ReplaceController
         $query = Usage::find()->allSites()->status(null)->drafts(null)->usesElement($from->id)->orderByDesc('elements.dateUpdated');
         $query->getQuery()->whereIntegerInRaw('elements.id', $ids); // as text: PostgreSQL binds at most 65,535 parameters
         $rows = [];
-        foreach ($query->all() as $element) { // one per element; its Site column names every site it uses $from in
-            if (!$element instanceof ElementInterface) {
-                continue;
-            }
+        /** @var list<ElementInterface> $elements elements, never arrays: the query is not asArray() */
+        $elements = $query->all();
+        foreach ($elements as $element) { // one per element; its Site column names every site it uses $from in
             $rows[] = [
                 'id' => (int)$element->id,
                 'element' => $element,

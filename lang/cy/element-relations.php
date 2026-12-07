@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Gosodiadau byd-eang SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Yn ailadeiladu storfa perthnasoedd pob elfen, mewn tasgau ciw. Defnyddiwch ef ar ôl newidiadau â llaw i’r gronfa ddata.',
     'utility-form-rebuild-cache-button-label' => 'Ailadeiladu’r storfa',
     'utility-form-rebuild-cache-success-notice' => 'Mae’r ailadeiladu yn y ciw.',

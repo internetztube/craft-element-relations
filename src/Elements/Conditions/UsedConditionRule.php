@@ -9,6 +9,7 @@ use CraftCms\Cms\Element\Conditions\Contracts\ElementConditionRuleInterface;
 use CraftCms\Cms\Element\Conditions\Contracts\ElementQueryConditionRuleInterface;
 use CraftCms\Cms\Element\Contracts\ElementInterface;
 use CraftCms\Cms\Element\Queries\Contracts\ElementQueryInterface;
+use CraftCms\Cms\Element\Queries\ElementQuery;
 use Illuminate\Database\Query\Builder;
 use Internetztube\ElementRelations\Elements\Queries\UsesElement;
 use Internetztube\ElementRelations\Models\RelationsModel;
@@ -28,6 +29,10 @@ class UsedConditionRule extends BaseLightswitchConditionRule implements ElementC
 
     public function modifyQuery(Builder $query, ElementQueryInterface $elementQuery): void
     {
+        // like `unused()` (UsesElement::apply()): the result changes when *other* elements are saved, and Craft's
+        // indexes cache their query for an hour
+        /** @var ElementQuery<ElementInterface> $elementQuery */
+        $elementQuery->noCache();
         UsesElement::applyUnused($query, !$this->value);
     }
 

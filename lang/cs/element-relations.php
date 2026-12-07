@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Globální nastavení SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Znovu sestaví mezipaměť relací všech prvků, v úlohách fronty. Použijte po ručních změnách v databázi.',
     'utility-form-rebuild-cache-button-label' => 'Znovu sestavit mezipaměť',
     'utility-form-rebuild-cache-success-notice' => 'Sestavení je zařazeno do fronty.',

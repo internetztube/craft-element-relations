@@ -254,17 +254,14 @@ class ElementRelations extends Plugin
     }
 
     /**
-     * `$type::find()` for loading elements of any type by id. Some plugins limit their element queries to what the
-     * control panel user may access (Formie's forms); the plugin checks permissions itself (UsageQuery, canView).
+     * `$type::find()` for loading elements of any type by id: the one place to lift a scope a plugin puts on its
+     * queries (4.x: Formie's `withoutCpIndexScope()`, to add again with Formie for Craft 6); the plugin checks
+     * permissions itself (UsageQuery, canView).
      * @param class-string<ElementInterface> $type
      */
     public static function find(string $type): ElementQueryInterface
     {
-        $query = $type::find();
-        if (method_exists($query, 'withoutCpIndexScope')) {
-            $query->withoutCpIndexScope();
-        }
-        return $query;
+        return $type::find();
     }
 
     /** An element of any type, in a site (`'*'`: any of them), drafts included; null when it is gone. */
@@ -489,17 +486,7 @@ class ElementRelations extends Plugin
         $changedFields = new \WeakMap();
         Event::listen(function (ElementSaving $event) use ($changedFields): void {
             $element = $event->element;
-            $changed = $element->getDirtyFields();
-            // and an owner's save saves all its nested elements (content blocks, Matrix entries), their fields read as
-            // dirty: one changed only when the owner's field holding it did (Craft 5 saved them only then)
-            if ($element instanceof NestedElementInterface && $element->id && isset($element->touchOwnersOnSave) && $element->touchOwnersOnSave === false) {
-                $owner = $element->getOwner();
-                $ownerChanged = $owner ? ($changedFields[$owner] ?? null) : null;
-                if ($ownerChanged !== null && !in_array($element->getField()?->handle, $ownerChanged, true)) {
-                    $changed = [];
-                }
-            }
-            $changedFields[$element] = $changed;
+            $changedFields[$element] = $element->getDirtyFields();
         });
         Event::listen(function (ElementSaved $event) use ($forgetIfUsage, $changedFields): void {
             $element = $event->element;

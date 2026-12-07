@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Opciones globales de SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Reconstruye la caché de relaciones de todos los elementos, en trabajos de la cola. Úsalo después de cambios manuales en la base de datos.',
     'utility-form-rebuild-cache-button-label' => 'Reconstruir la caché',
     'utility-form-rebuild-cache-success-notice' => 'La reconstrucción está en cola.',

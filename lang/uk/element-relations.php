@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Глобальні налаштування SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Перебудовує кеш зв’язків кожного елемента в завданнях черги. Використовуйте після ручних змін у базі даних.',
     'utility-form-rebuild-cache-button-label' => 'Перебудувати кеш',
     'utility-form-rebuild-cache-success-notice' => 'Перебудову поставлено в чергу.',

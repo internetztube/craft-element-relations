@@ -112,6 +112,11 @@ return function (array $ctx): void {
     $ours = array_values(array_filter($model->getGlobalUsages(), fn(GlobalUsage $usage): bool => $usage->provider === 'smoke'));
     check(in_array(SmokeSettingsUsage::class, RelationsModel::globalUsageProviders(), true) && count($ours) === 1 && $ours[0]->getUiLabel() === 'Smoke settings: logo', 'GlobalUsageProvidersResolving adds a provider; its usage is listed');
     check($ours[0]->getId() === 'smoke:logo' && $ours[0]->getIcon() === 'gear' && str_contains((string)$ours[0]->getCpEditUrl(), 'settings/plugins/smoke') && GlobalUsage::get('smoke:logo') === null, 'a global usage has an id, icon and edit URL (and is not loaded by id)');
+    // an index page prefetches its elements' usages, these too
+    RelationsModel::prefetch([(int)$asset->id], 5, (int)$asset->siteId);
+    $prefetched = (new RelationsModel((int)$asset->id, (int)$asset->siteId))->getGlobalUsages();
+    RelationsModel::forgetPrefetched();
+    check(count(array_filter($prefetched, fn(GlobalUsage $usage): bool => $usage->provider === 'smoke')) === 1, 'an index page’s prefetch holds it too');
     $field = Fields::getFieldByHandle('relations');
     assert($field instanceof ElementRelationsField);
     $html = withWebRequest(fn(): string => $field->inputHtmlFor($model, $asset));

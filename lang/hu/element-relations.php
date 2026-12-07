@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatic globális beállítások',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Újraépíti minden elem kapcsolat-gyorsítótárát, várakozási sor feladatokban. Kézi adatbázis-módosítások után használd.',
     'utility-form-rebuild-cache-button-label' => 'Gyorsítótár újraépítése',
     'utility-form-rebuild-cache-success-notice' => 'Az újraépítés sorba állítva.',

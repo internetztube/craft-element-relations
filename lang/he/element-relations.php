@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'הגדרות גלובליות של SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'בונה מחדש את מטמון הקשרים של כל רכיב, בעבודות תור. השתמש בזה אחרי שינויים ידניים במסד הנתונים.',
     'utility-form-rebuild-cache-button-label' => 'בנה מחדש את המטמון',
     'utility-form-rebuild-cache-success-notice' => 'הבנייה מחדש נוספה לתור.',

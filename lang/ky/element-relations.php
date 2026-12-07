@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatic глобалдык жөндөөлөрү',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Ар бир элементтин байланыштар кэшин кезек тапшырмалары аркылуу кайра курат. Маалымат базасын кол менен өзгөрткөндөн кийин колдонуңуз.',
     'utility-form-rebuild-cache-button-label' => 'Кэшти кайра куруу',
     'utility-form-rebuild-cache-success-notice' => 'Кайра куруу кезекке коюлду.',

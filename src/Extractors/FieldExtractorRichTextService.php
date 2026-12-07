@@ -124,13 +124,10 @@ class FieldExtractorRichTextService implements InterfaceFieldExtractor, Interfac
             $element = Elements::getElementById((int)$element->id, $element::class, $siteId) ?? $element;
         }
         $parts = explode(':', ltrim($property, ':'));
-        try {
-            if ($element instanceof Asset && in_array($parts[0], ['url', 'transform'], true) && isset($parts[1]) && $parts[1] !== '') {
-                return $element->getUrl($parts[1]) ?: null;
-            }
-            return $parts[0] === 'url' ? ($element->getUrl() ?: null) : null;
-        } catch (\Throwable) {
-            return null; // e.g. an unknown transform: keep the old fallback
+        // an unknown transform has no URL: the old fallback is kept
+        if ($element instanceof Asset && in_array($parts[0], ['url', 'transform'], true) && isset($parts[1]) && $parts[1] !== '') {
+            return $element->getUrl($parts[1]) ?: null;
         }
+        return $parts[0] === 'url' ? ($element->getUrl() ?: null) : null;
     }
 }

@@ -303,6 +303,12 @@ check($rel->getCount(sections: 'pages') === 12 && $rel->getCount(sections: 'nope
 check($rel->getCount(entryTypes: 'page') === 12 && $rel->getCount(entryTypes: 'nope') === 0, 'entry type filter');
 check($rel->getIsInUse() && $rel->getIsInUseFast(), 'isInUse / isInUseFast');
 check(count($rel->getElements(limit: 10)) === 10 && count($rel->getElements(limit: 10, offset: 10)) === 2, 'limit/offset pagination');
+// across element types (one query each): an offset past the first type's elements skips that query
+$pageC = new RelationsModel((int)(Entry::find()->title('Page C')->one() ?? throw new RuntimeException('Page C'))->id, (int)$b->siteId);
+$keys = fn(array $elements): array => array_map(fn(ElementInterface $e): string => $e::class . ':' . $e->id, $elements);
+$allOfC = $keys($pageC->getElements([], null, 0, status: null, drafts: false));
+$skip = count(array_filter($allOfC, fn(string $key): bool => str_starts_with($key, explode(':', $allOfC[0] ?? '')[0] . ':')));
+check($skip < count($allOfC) && $keys($pageC->getElements([], 2, $skip, status: null, drafts: false)) === array_slice($allOfC, $skip, 2), 'an offset past the first element type continues with the next one');
 check(count($rel->getSourceElementIds()) === 12, 'getSourceElementIds() = 12 ids');
 check(count(iterator_to_array($rel->getElementsIterator([], batchSize: 4), false)) === 12 && count(iterator_to_array($rel->getElementsIterator([], limit: 6, offset: 3, batchSize: 4), false)) === 6, 'the iterator walks every batch (4 at a time), with limit and offset');
 $firstTitle = (string)($rel->getElements([], limit: 1)[0] ?? '');
@@ -342,6 +348,8 @@ echo "Field UI (Craft's own element index)\n";
 $preview = $field->getPreviewHtml($rel, $b);
 check(str_contains($preview, 'Page A'), 'preview renders the usages as chips');
 check(str_contains($preview, '12 total'), 'preview links to the field with the total count');
+// Craft shows the first chip and keeps the other loaded elements behind its "+N" button: 5 loaded = 1 + 4
+check(substr_count($preview, 'data-id=') === 5 && str_contains($preview, 'data-other='), 'preview loads 5 usages by default (one chip, the other 4 behind Craft\'s +N)');
 $field->previewLimit = 2;
 $previewTwo = $field->getPreviewHtml($rel, $b);
 $field->previewLimit = 5;
@@ -374,6 +382,14 @@ $batched = $batchedFor(null);
 check(count($listed) > 10 && $batched <= $batchedTen + 2 && $batched * 2 < $perRow, "an element index column loads its data for the whole page in a few queries, however many rows ($batchedTen for 10 rows, $batched for " . count($listed) . ", $perRow one row at a time)");
 $bBatched = $batchedPreviews[$b->id] ?? '';
 check(str_contains($bBatched, '12 total'), 'batched: the same total');
+$newest = (int)DB::table(CacheRecord::TABLE . ' as c')
+    ->join('elements as e', 'e.id', '=', 'c.sourcePrimaryOwnerId')
+    ->leftJoin('drafts as d', 'd.id', '=', 'e.draftId')
+    ->where('c.targetElementId', $b->id)->whereNull('e.revisionId')->whereNull('e.dateDeleted')
+    ->where(fn($draft) => $draft->whereNull('d.id')->orWhere('d.provisional', false))
+    ->orderByDesc('e.dateUpdated')->orderByDesc('e.id')->value('c.sourcePrimaryOwnerId');
+preg_match('/data-id="(\d+)"/', $bBatched, $firstChip);
+check(substr_count($bBatched, 'data-id=') === 5 && (int)($firstChip[1] ?? 0) === $newest, 'batched: the same number of usages, the most recently updated one first (' . json_encode(['first' => $firstChip[1] ?? null, 'newest' => $newest]) . ')');
 check(str_contains($batchedPreviews[$unused->id] ?? '', \CraftCms\Cms\t('field-value-unused', category: 'element-relations')), 'batched: an unused element still says so');
 check((new RelationsModel((int)$b->id, (int)$b->siteId))->forTargetSite()->getCountsByType() === $rel->getCountsByType() && $rel->getCountsByType() !== [], 'batched: the counts per element type are the prefetched ones, and the same');
 RelationsModel::forgetPrefetched();
@@ -414,6 +430,23 @@ check(ElementSummary::viaHtml($a1) === '', 'Field column: a field deleted since 
 Usage::$via[(int)$a1->id] = $viaBefore;
 $a1Loaded = Usage::find()->usesElement($b)->status(null)->id($a1->id)->one() ?? throw new RuntimeException('A1 as usage');
 check((string)$a1Loaded->getAttributeHtml(Usage::ATTR_FIELD) === 'Related Entries', 'Field column names the field (' . $a1Loaded->getAttributeHtml(Usage::ATTR_FIELD) . ')');
+$a1Loaded->setAuthorIds([(int)admin()->id]); // seeded entries have no author
+$authorsHtml = (string)$a1Loaded->getAttributeHtml('authors'); // Craft Solo has no Authors column
+check((Edition::isAtLeast(Edition::Team) ? str_contains($authorsHtml, 'chip') : $authorsHtml === '') && str_contains((string)$a1Loaded->getAttributeHtml('status'), 'Live') && (string)$a1Loaded->getAttributeHtml('postDate') !== '' && str_contains((string)$a1Loaded->getAttributeHtml('link'), 'href'), 'Authors / Status / Post Date / Link columns render on an entry loaded through Usage');
+$goneLayout = new \CraftCms\Cms\FieldLayout\FieldLayout(['type' => Entry::class]);
+$goneTab = new \CraftCms\Cms\FieldLayout\FieldLayoutTab(['name' => 'Usages', 'layout' => $goneLayout]);
+$goneTab->setElements([new \CraftCms\Cms\FieldLayout\LayoutElements\CustomField(null, ['fieldUid' => Str::uuid()->toString()]), new \CraftCms\Cms\FieldLayout\LayoutElements\CustomField($field)]);
+$goneLayout->setTabs([$goneTab]);
+$withGoneField = new class extends Entry {
+    public ?\CraftCms\Cms\FieldLayout\FieldLayout $layout = null;
+
+    public function getFieldLayout(): ?\CraftCms\Cms\FieldLayout\FieldLayout
+    {
+        return $this->layout;
+    }
+};
+$withGoneField->layout = $goneLayout;
+check($field->getTabHash($withGoneField) === $goneTab->getHtmlId(), 'the link to the tab of the field: a deleted field still in the layout is passed over');
 $assetUsage = Asset::find()->volume('test')->orderBy('elements.id')->one() ?? throw new RuntimeException('asset');
 Usage::$via[(int)$assetUsage->id] ??= [];
 check((string)$assetUsage->getAttributeHtml('postDate') === '' && str_contains((string)$assetUsage->getAttributeHtml('filename'), '.png'), 'columns an element type lacks render empty in a Usage index (asset: Post Date), its own still work (Filename)');
@@ -455,6 +488,9 @@ $result = $gqlService->executeQuery($schema, '{ entry(id: ' . $b->id . ') { ... 
     entries(usesElement: ' . $b->id . ', status: null) { id } live: entries(usesElement: ' . $b->id . ') { id } }');
 check(count($result['data']['entry']['relations']['all'] ?? []) === 12, 'an explicit status: null means every status (12, Page A12 included): ' . json_encode($result['errors'] ?? null));
 check(count($result['data']['entries'] ?? []) === 12 && count($result['data']['live'] ?? []) === 11, 'Craft’s own entries query takes usesElement: 12 with status: null, 11 by default (' . json_encode($result['errors'] ?? null) . ')');
+$oneUsage = Entry::find()->usesElement($b)->one() ?? throw new RuntimeException('a usage of Page B');
+$result = $gqlService->executeQuery($schema, '{ entries(usesElement: ' . $b->id . ', siteSettingsId: [' . $oneUsage->siteSettingsId . ', 999999999]) { id } }');
+check(array_column($result['data']['entries'] ?? [], 'id') === [(string)$oneUsage->id], 'usesElement with siteSettingsId: the intersection (' . json_encode($result['errors'] ?? null) . ')');
 
 echo "Translations\n";
 // every language Craft ships: the English keys, and each string with the same placeholders ({count}, {names}, …)

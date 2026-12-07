@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatic 전역 설정',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => '모든 요소의 관계 캐시를 큐 작업으로 다시 빌드합니다. 데이터베이스를 직접 변경한 뒤에 사용하세요.',
     'utility-form-rebuild-cache-button-label' => '캐시 다시 빌드',
     'utility-form-rebuild-cache-success-notice' => '다시 빌드가 큐에 추가되었습니다.',

@@ -34,12 +34,6 @@ As an index column, the field shows the first usages and the total. The index ca
 
 ![Right in the element index](screenshots/index-column.jpg)
 
-## Plugin settings count too
-
-Usages that are not elements, like SEOmatic's global SEO image, appear below the list, with a link to their settings page.
-
-![Plugin settings count too](screenshots/global-usages.jpg)
-
 ## Find what nobody uses
 
 A “Used anywhere” rule in Craft's filter. It works on any source, with Craft's bulk actions. Set it to off to see everything nobody links to. Plugin settings count as a usage. The same rule works in custom sources, for a fixed “Unused” entry in the sidebar.
@@ -87,8 +81,6 @@ The same PDF, deleted by an editor, once with Craft's own checks and once with E
 ![What Craft's delete dialog misses](screenshots/delete-compare.jpg)
 
 ![Before deleting: where it is used](screenshots/in-use-dialog.jpg)
-
-![Keep what is in use](screenshots/in-use-delete.jpg)
 
 ![Disabling is checked too](screenshots/in-use-disable.jpg)
 

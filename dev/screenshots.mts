@@ -456,8 +456,27 @@ const SHOTS: Shot[] = [
             await sleep(300);
         `,
     },
-    // no in-use-delete / in-use-disable shots on Craft 6 (yet): its element index gets the plugin's error for a blocked
-    // Delete or Disable back (HTTP 400 with the message) but shows no notice, so there is nothing to show
+    // no in-use-delete shot: Craft 6.0.0-beta.3's index gets the plugin's refusal of a "Delete" back (HTTP 400 with the
+    // message) and keeps the element, but shows no notice; the delete dialog below is where an editor reads it
+    {
+        name: 'in-use-disable', user: 'jonas',
+        points: ['Disabling takes it off the site, too', 'Checked for the site it is disabled in'],
+        focus: `[document.querySelector('#messages'), firstRows('.element-index table', 6)]`,
+        highlight: `[[document.querySelector('#messages')]]`,
+        title: 'Disabling is checked too',
+        text: 'Hong Kong is used by 33 live elements. Setting it to “Disabled” in the index is refused, with the reason.',
+        path: '/admin/content/entries/destinations',
+        act: `
+            const row = () => document.querySelector('[data-index-id="${demo.hongKong.id}"]');
+            await until(() => row(), 'the entry index');
+            tick(row());
+            const item = () => deep('craft-action-item', document.querySelector('.bulk-actions-bar__actions') ?? document.createElement('div')).find((i) => i.textContent.trim() === 'Disabled');
+            await until(() => item(), 'the status action');
+            item().click();
+            await until(() => notices().some((n) => /can’t be disabled/.test(n)), 'the refusal');
+            await sleep(600);
+        `,
+    },
     {
         name: 'in-use-dialog', user: 'jonas',
         points: ['Live usages stop the delete', 'In Craft’s own delete dialog, “Replace…” right there', 'No “Delete anyway” without the permission'],

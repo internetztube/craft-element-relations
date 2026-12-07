@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Globálne nastavenia SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Nanovo zostaví vyrovnávaciu pamäť relácií všetkých prvkov, v úlohách frontu. Použite po ručných zmenách v databáze.',
     'utility-form-rebuild-cache-button-label' => 'Nanovo zostaviť vyrovnávaciu pamäť',
     'utility-form-rebuild-cache-success-notice' => 'Zostavenie je zaradené do frontu.',

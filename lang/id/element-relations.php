@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Pengaturan global SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Membangun ulang cache relasi setiap elemen lewat pekerjaan antrean. Gunakan setelah mengubah basis data secara manual.',
     'utility-form-rebuild-cache-button-label' => 'Bangun ulang cache',
     'utility-form-rebuild-cache-success-notice' => 'Pembangunan ulang sudah masuk antrean.',

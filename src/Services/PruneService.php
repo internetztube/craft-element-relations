@@ -102,10 +102,7 @@ class PruneService
         $before = self::estimatedRows();
         $run = function () use ($pgsql, $table, $keep, $cache, $before, $log): int {
             // PostgreSQL: writers wait (reads go on until the truncate), and room to hash `elements` once per join
-            if ($pgsql) {
-                DB::statement("LOCK TABLE $table IN EXCLUSIVE MODE");
-                DB::statement("SET LOCAL work_mem = '256MB'");
-            }
+            foreach ($pgsql ? ["LOCK TABLE $table IN EXCLUSIVE MODE", "SET LOCAL work_mem = '256MB'"] : [] as $sql) { DB::statement($sql); } // one line: it runs on PostgreSQL only
             // keep() as joins: over the whole table the database hashes `elements` once per join, where the EXISTS
             // form checks every row
             $select = DB::table($cache)
@@ -136,9 +133,9 @@ class PruneService
     private static function estimatedRows(): int
     {
         $name = DB::getTablePrefix() . CacheRecord::TABLE;
-        $estimate = DB::isPgsql()
-            ? self::int(DB::scalar('SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass(?)', [DB::connection()->getQueryGrammar()->wrapTable(CacheRecord::TABLE)]))
-            : self::int(DB::scalar('SELECT TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$name]));
+        // each on one line: only one side runs per database
+        $sql = DB::isPgsql() ? 'SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass(?)' : 'SELECT TABLE_ROWS FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?';
+        $estimate = self::int(DB::scalar($sql, [DB::isPgsql() ? DB::connection()->getQueryGrammar()->wrapTable(CacheRecord::TABLE) : $name]));
         return $estimate >= self::REBUILD_MIN_ROWS ? $estimate : DB::table(CacheRecord::TABLE)->count();
     }
 

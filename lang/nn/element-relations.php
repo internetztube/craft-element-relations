@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Globale innstillingar i SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Byggjer opp att relasjonsbufferen for alle element, i køjobbar. Bruk han etter manuelle endringar i databasen.',
     'utility-form-rebuild-cache-button-label' => 'Bygg opp att bufferen',
     'utility-form-rebuild-cache-success-notice' => 'Oppbygginga er lagd i kø.',

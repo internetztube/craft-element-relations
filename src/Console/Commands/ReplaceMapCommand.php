@@ -11,7 +11,7 @@ use Illuminate\Console\Command;
  * Replaces many elements at once: a CSV file with one "from,to" pair of ids per line (a header line and lines starting
  * with # are skipped), e.g. the old and new ids after merging duplicate assets.
  *
- *     php craft element-relations/replace/map mapping.csv
+ *     php artisan element-relations:replace:map mapping.csv
  */
 class ReplaceMapCommand extends Command
 {

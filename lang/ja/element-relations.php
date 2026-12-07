@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatic グローバル設定',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'すべてのエレメントのリレーションキャッシュをキュージョブで再構築します。データベースを手動で変更した後に使用してください。',
     'utility-form-rebuild-cache-button-label' => 'キャッシュを再構築',
     'utility-form-rebuild-cache-success-notice' => '再構築をキューに追加しました。',

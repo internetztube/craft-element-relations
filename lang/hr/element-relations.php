@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Globalne postavke SEOmatica',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Ponovno izgrađuje predmemoriju relacija svih elemenata, u zadacima reda čekanja. Koristite nakon ručnih izmjena u bazi podataka.',
     'utility-form-rebuild-cache-button-label' => 'Ponovno izgradi predmemoriju',
     'utility-form-rebuild-cache-success-notice' => 'Izgradnja je dodana u red čekanja.',

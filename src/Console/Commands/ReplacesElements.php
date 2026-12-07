@@ -48,7 +48,7 @@ trait ReplacesElements
         $message = ReplaceController::resultMessage($result, (string)$from, (string)$to);
         $result['skipped'] ? $this->warn($message) : $this->info($message);
         if ($result['operationId']) {
-            $this->line(sprintf('Roll back: php craft element-relations/replace/rollback %d', $result['operationId']));
+            $this->line(sprintf('Roll back: php artisan element-relations:replace:rollback %d', $result['operationId']));
         }
         return true;
     }
