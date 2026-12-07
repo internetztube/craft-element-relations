@@ -377,8 +377,13 @@ try {
                 await until(() => /unsaved changes/i.test(document.body.innerText), 'the autosaved draft', 60000);
             }
             await sleep(1000);
-            deep('craft-button[type="submit"]').find((b) => b.textContent.trim() === 'Save' && b.getClientRects().length).click();
-            await until(() => /can’t be disabled/.test(document.body.innerText) || notices().some((n) => /saved|can’t/i.test(n)), 'Craft’s answer to the save', 30000);
+            const answered = () => /can’t be disabled/.test(document.body.innerText) || notices().some((n) => /saved|can’t/i.test(n));
+            // a Save clicked while Craft is still autosaving the draft is dropped (slow CI runners): click until it answers
+            for (let attempt = 0; attempt < 6 && !answered(); attempt++) {
+                deep('craft-button[type="submit"]').find((b) => b.textContent.trim() === 'Save' && b.getClientRects().length)?.click();
+                for (let i = 0; i < 40 && !answered(); i++) await sleep(250);
+            }
+            await until(() => answered(), 'Craft’s answer to the save', 5000);
             await sleep(400);
             return { text: (/[^\\n]*can’t be disabled[^\\n]*/.exec(document.body.innerText) ?? [''])[0], notices: notices() };
         `);
