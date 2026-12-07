@@ -370,8 +370,13 @@ try {
         const save = (on: boolean): Promise<{ text: string, notices: string[] }> => run(`
             const site = () => deep('craft-switch').find((s) => s.getAttribute('name') === 'enabledForSite[${demo.siteId}]');
             await until(() => site(), 'the site switch');
-            if (site().checked !== ${on}) { site().checked = ${on}; site().dispatchEvent(new Event('change', { bubbles: true })); }
-            await sleep(2500); // Craft autosaves the change into a draft first; Save applies it
+            if (site().checked !== ${on}) {
+                site().checked = ${on};
+                site().dispatchEvent(new Event('change', { bubbles: true }));
+                // Craft autosaves the change into a draft first (slow on a CI runner); Save applies it
+                await until(() => /unsaved changes/i.test(document.body.innerText), 'the autosaved draft', 60000);
+            }
+            await sleep(1000);
             deep('craft-button[type="submit"]').find((b) => b.textContent.trim() === 'Save' && b.getClientRects().length).click();
             await until(() => /can’t be disabled/.test(document.body.innerText) || notices().some((n) => /saved|can’t/i.test(n)), 'Craft’s answer to the save', 30000);
             await sleep(400);
