@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## Unreleased
 
+## 5.0.0-alpha.2 - 2026-12-07
+
 ### Changed
 - Needs Craft 6.0.0-beta.3 or later. The beta removed the classic control panel the field was built on.
 - The field's list is Craft's new element index now. “Replace…” is in the list's Actions menu once usages are ticked.
