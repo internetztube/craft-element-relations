@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Internetztube\ElementRelations\Elements\DeletionBlockers;
 
-use CraftCms\Cms\Cp\Html\ElementIndexHtml;
 use CraftCms\Cms\Element\Contracts\ElementInterface;
 use CraftCms\Cms\Element\DeletionBlockers\BaseDeletionBlocker;
 use CraftCms\Cms\Element\ElementCollection;
+use CraftCms\Cms\Element\EmbeddedElementIndex;
 use CraftCms\Cms\Support\Html;
 use Internetztube\ElementRelations\ElementRelations;
 use Internetztube\ElementRelations\Elements\Queries\UsageQuery;
@@ -74,24 +74,18 @@ class InUseDeletionBlocker extends BaseDeletionBlocker
         return $summary;
     }
 
-    /** The live usages, as the field lists them (Craft's index in a pane, no actions). */
+    /** The live usages, as the field lists them (Craft's embedded index, read-only; resources/js/cp.js draws it). */
     public function getDetails(): ?string
     {
         $ids = array_map(fn(ElementInterface $element): int => (int)$element->id, $this->inUse);
-        Usage::$listedTypes = Usage::typesUsing($ids);
-        $html = app(ElementIndexHtml::class)->html(Usage::class, [
-            'context' => 'pane',
-            'sources' => false,
-            'showSiteMenu' => false,
-            'showStatusMenu' => false,
-            'jsSettings' => [
-                'criteria' => ['usesElement' => $ids, 'allSites' => true, 'status' => 'live'],
-            ],
-        ]);
-        Usage::$listedTypes = null;
+        $index = EmbeddedElementIndex::make(Usage::class)
+            // one `siteId` only so the index shows no site menu: `allSites` lists the usages of every site
+            ->criteria(['usesElement' => $ids, 'allSites' => true, 'status' => 'live', 'siteId' => (int)$this->inUse[0]->siteId])
+            ->storageKey('elementRelationsInUse')
+            ->readOnly();
+        $html = Html::tag('element-relations-usages', '', ['token' => $index->token(), 'element-type' => Usage::class, 'storage-key' => 'elementRelationsInUse']);
         // whose list this is: the plugin's icon and name above it
-        $source = Html::tag('p', Html::tag('span', Html::svg(ElementRelations::iconPath()), ['class' => 'cp-icon small', 'aria-hidden' => 'true'])
-            . Html::tag('span', Html::encode(t('in-use-blocker-details', category: 'element-relations'))), ['class' => 'flex gap-xs light', 'style' => 'margin: 0 0 8px; flex-wrap: nowrap;']);
+        $source = Html::tag('p', Html::encode(t('in-use-blocker-details', category: 'element-relations')), ['style' => 'margin: 0 0 8px;']);
         // what the list leaves out for this user, so its rows and the count above add up
         $viewer = ElementRelations::restrictedViewer();
         $hidden = $viewer ? UsageQuery::hiddenCount($ids, $viewer, 'live') : 0;
@@ -112,28 +106,8 @@ class InUseDeletionBlocker extends BaseDeletionBlocker
                 'label' => t('replace-button', category: 'element-relations'),
                 // the wizard for all its usages; resolved once the queued replacement is done
                 'callback' => Html::jsWithVars(fn(int $fromId, int $siteId) => <<<JS
-let submitted = false;
-const slideout = new Craft.CpScreenSlideout('element-relations/replace/wizard', {
-    params: { fromId: $fromId, siteId: $siteId, scope: 'everywhere' },
-});
-slideout.on('submit', (event) => {
-    submitted = true;
-    const operationId = event.response && event.response.data && event.response.data.operationId;
-    if (!operationId) {
-        reject(); // nothing was replaced, the usages are still there
-        return;
-    }
-    Craft.cp.runQueue?.();
-    const poll = () => Craft.sendActionRequest('POST', 'element-relations/replace/status', { data: { operationId } })
-        .then(({ data }) => data.done ? (data.status === 'failed' ? reject() : resolve(data.message)) : setTimeout(poll, 1000))
-        .catch(() => reject());
-    poll();
-});
-slideout.on('close', () => {
-    if (!submitted) {
-        reject();
-    }
-});
+window.ElementRelations.replace({ fromId: $fromId, siteId: $siteId, scope: 'everywhere' })
+    .then((status) => status ? resolve(status.message) : reject(), () => reject());
 JS, [(int)$first->id, (int)$first->siteId]),
             ];
         }

@@ -425,13 +425,17 @@ class UsageQuery extends ElementQuery
         $key = $viewer->id . '|' . implode(',', $targetIds);
         // an element with thousands of usages means thousands of permission checks: kept in the data cache until
         // anything that could change the answer happens (see resetPermissionCache())
-        /** @var array{pairs: array<int, list<int>>} */
-        return self::$pairs[$key] ??= DependencyCache::remember(
+        if (isset(self::$pairs[$key])) {
+            return self::$pairs[$key];
+        }
+        /** @var array{pairs: array<int, list<int>>} $pairs */
+        $pairs = DependencyCache::remember(
             'element-relations:viewable:' . md5($key),
             600, // a safety net for what no event reports (a plugin's view rule that depends on something else)
             fn(): array => self::computeViewablePairs($targetIds, $viewer),
             new TagDependency([self::PERMISSION_CACHE_TAG]),
         );
+        return self::$pairs[$key] = $pairs;
     }
 
     /**

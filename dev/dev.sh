@@ -110,7 +110,14 @@ syncpc() { (cd "$PROJECT_DIR" && php artisan craft:project-config:write >/dev/nu
 smoke() { seed && "${PHP[@]}" "$PLUGIN_DIR/dev/smoke.php" "$PROJECT_DIR"; local rc=$?; syncpc; return $rc; }
 e2e()   { serve && php "$PLUGIN_DIR/dev/e2e.php" "$PROJECT_DIR" "http://localhost:$PORT"; local rc=$?; stop; syncpc; return $rc; }
 # the control panel in a real browser (headless Chrome), dev/ui.mts: what a person sees and does
-ui()    { serve && queue && node "$PLUGIN_DIR/dev/ui.mts" "$PROJECT_DIR" "http://localhost:$PORT"; local rc=$?; stop; syncpc; return $rc; }
+# (a queue worker beside it: replacements run as queue jobs, see screenshots)
+ui() {
+  CRAFT_RUN_QUEUE_AUTOMATICALLY=false serve && queue || return
+  (cd "$PROJECT_DIR" && exec "${PHP[@]}" artisan queue:work --sleep=1 --quiet) & local worker=$!
+  local rc=0
+  node "$PLUGIN_DIR/dev/ui.mts" "$PROJECT_DIR" "http://localhost:$PORT" || rc=$?
+  kill "$worker"; stop; syncpc; return $rc
+}
 # documentation screenshots of the demo site into docs/screenshots (queue first: pending image transforms show a job
 # indicator in the control panel). A queue worker runs the jobs, not the control panel: Craft 6's queue/run works
 # after its response, which PHP's built-in server sends only then, and Craft's JS queues later requests behind it

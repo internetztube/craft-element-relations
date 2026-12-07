@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ## Unreleased
 
+### Changed
+- Needs Craft 6.0.0-beta.3 or later. The beta removed the classic control panel the field was built on.
+- The field's list is Craft's new element index now. “Replace…” is in the list's Actions menu once usages are ticked.
+- The replace wizard is a dialog with Craft's new element picker. The type dropdown is a select next to the status menu.
+- Craft's delete dialog shows the usages in the same list as the field.
+- “Replace everywhere…” on Craft's own indexes works for one ticked element.
+
+### Added
+- Croatian, which Craft ships since the beta.
+
+### Removed
+- The element action classes `ReplaceUsages`, `ReplaceRelations` and `ClientEventElementActions`, the condition rule `UsesElementConditionRule` and the control `Form\HtmlControl`. See [UPGRADE.md](UPGRADE.md).
+
 ### Fixed
 - The notices of a replacement showed text keys (“replace-running”, “replace-undo”) instead of their text on Craft 6.
 

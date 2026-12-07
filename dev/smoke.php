@@ -55,9 +55,43 @@ use function CraftCms\Cms\renderString;
 function check(bool $ok, string $what): void
 {
     echo ($ok ? '  ok   ' : '  FAIL ') . $what . "\n";
-    if (!$ok) {
+    if (!$ok && !getenv('KEEP_GOING')) { // KEEP_GOING=1 lists every failure of a run (and then exits 0: for reading only)
         exit(1);
     }
+}
+
+/**
+ * Whether these element actions hold the plugin's client action that dispatches this browser event.
+ * @param array<mixed> $actions
+ */
+function hasClientAction(array $actions, string $event): bool
+{
+    return (bool)array_filter($actions, fn(mixed $action): bool => $action instanceof \CraftCms\Cms\Element\Actions\ClientAction && $action->event === $event);
+}
+
+/**
+ * What the field shows for an element in the control panel (ElementRelationsField::usages()).
+ * @return array<string, mixed>
+ */
+function usagesOf(ElementRelationsField $field, mixed $value, ?ElementInterface $element, ?User $user = null): array
+{
+    return withWebRequest(fn(): array => $field->usages($value, $element), $user);
+}
+
+/**
+ * The field's list as Craft's embedded index resolves it from the token: rows (`data`), `pagination`, `actions`,
+ * `showStatusMenu`, `viewState`, … Null when the field shows no list.
+ * @param array<string, mixed> $usages usagesOf()
+ * @return array<string, mixed>|null
+ */
+function listOf(array $usages, ?User $user = null, ?string $token = null): ?array
+{
+    $token ??= $usages['index']['token'] ?? null;
+    // a token is its user's: read back as the user it was made for
+    return withWebRequest(function () use ($token): ?array {
+        $index = is_string($token) ? \CraftCms\Cms\Element\EmbeddedElementIndex::fromToken($token) : null;
+        return $index ? \CraftCms\Cms\Http\ViewModels\EmbeddedIndexViewModel::forDefinition($index)->payload(false) : null;
+    }, $user);
 }
 
 /**
@@ -217,13 +251,13 @@ function checkRelation(ElementInterface $target, string $sourceTitle, string $wh
 }
 
 /** Everything a form shows, as text: each node's props (labels, instructions, …) and each control's path. */
-function formText(?\CraftCms\Cms\Form\Form $form): string
+function formText(?\CraftCms\Cms\Ui\Ui $form): string
 {
     $walk = function (array $nodes) use (&$walk): array {
         $parts = [];
         foreach ($nodes as $node) {
             $parts[] = json_encode($node->props(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            if ($node instanceof \CraftCms\Cms\Form\Nodes\Field && ($control = $node->getControl())) {
+            if ($node instanceof \CraftCms\Cms\Ui\Nodes\Field && ($control = $node->getControl())) {
                 $parts[] = implode('.', (array)$control->path());
             }
             if (method_exists($node, 'children')) {
@@ -348,19 +382,15 @@ $field->modifyElementIndexQuery($emptyPage);
 check($emptyPage->all() === [] && (new RelationsModel((int)$b->id, (int)$b->siteId))->getCountFast([]) === 12, 'an empty index page prefetches nothing');
 RelationsModel::forgetPrefetched();
 
-[$input, $unusedInput] = withWebRequest(fn(): array => [
-    HtmlStack::capture(fn(): string => $field->inputHtmlFor($rel, $b)),
-    HtmlStack::capture(fn(): string => $field->inputHtmlFor($unused->getFieldValue('relations'), $unused)),
-]);
-$inputHtml = $input->html . $input->headHtml . $input->bodyHtml;
-check(str_contains($input->html, 'element-index') && str_contains($input->html, 'search-container') && str_contains($input->html, 'statusmenubtn'), "input renders Craft's element index with search and status menu");
-$decoded = html_entity_decode($inputHtml);
-check(str_contains($decoded, 'Craft.createElementIndex') && str_contains($decoded, 'usesElement') && str_contains($decoded, '"inlineEditable":false') && str_contains($decoded, '"canHaveDrafts":true') && str_contains($decoded, 'Usage'), 'the index JS is bound to the Usage type, without inline editing, filtered by usesElement');
-check(str_contains($decoded, 'ElementRelationsSearch('), "the list's search box is bound (Craft 6 wraps it in <craft-input>, where the classic index does not find it)");
-$control = withWebRequest(fn() => $field->formControl(new \CraftCms\Cms\Field\FieldContext(value: $rel, element: $b, path: ['fields', 'relations'])));
-$controlHtml = json_encode($control->props()) ?: '';
-check(str_contains($controlHtml, 'data-element-relations-input') && str_contains($controlHtml, 'oninput=\"event.stopPropagation()\"') && str_contains($controlHtml, 'onchange=\"event.stopPropagation()\"'), 'the field stops input/change events at its edge: ticking a usage or typing in its search is no edit of the element (no provisional draft)');
-$settings = formText($field->settingsForm());
+$usages = usagesOf($field, $rel, $b);
+$list = listOf($usages) ?? [];
+check(($list['elementType'] ?? null) === Usage::class && ($list['statusOptions'] ?? []) !== [] && count($list['data'] ?? []) === 12 && ($list['canHaveDrafts'] ?? false), "the field's list is Craft's embedded index over the Usage type, with the status menu, listing the 12 elements");
+check(($list['source']['criteria']['usesElement'] ?? null) === (int)$b->id && $usages['fromId'] === (int)$b->id && $usages['siteId'] === (int)$b->siteId, 'the list is filtered by usesElement and knows its element and site');
+check(usagesOf($field, $unused->getFieldValue('relations'), $unused)['index'] === null, 'an unused element gets no list');
+$control = withWebRequest(fn() => $field->uiControl(new \CraftCms\Cms\Field\FieldContext(value: $rel, element: $b, path: ['fields', 'relations'])));
+check($control->component() === 'element-relations:usages' && ($control->props()['index']['token'] ?? '') !== '' && str_contains((string)file_get_contents(ElementRelations::scriptPath()), "registerComponent('element-relations:usages'"), "the field's control is the plugin's own component, registered by its script, with the list's token");
+check(str_contains((string)file_get_contents(ElementRelations::scriptPath()), 'onInput: stop, onChange: stop'), 'the field stops input/change events at its edge: ticking a usage or typing in its search is no edit of the element (no provisional draft)');
+$settings = formText($field->settingsUi());
 check(str_contains($settings, 'viewMode') && str_contains($settings, 'showStatusMenu') && str_contains($settings, 'pageSize'), 'field settings offer View Mode, status menu and page size');
 $configured = clone $field;
 $configured->viewMode = 'cards';
@@ -370,11 +400,10 @@ $configured->pageSize = 5;
 $settingsWith = fn(array $settings): ElementRelationsField => new ElementRelationsField(['name' => 'Smoke', 'handle' => 'smokeRelations', 'viewMode' => 'cards', 'showStatusMenu' => false, 'pageSize' => 5, ...$settings]);
 check($settingsWith([])->validate(), 'field settings validate');
 check(!$settingsWith(['pageSize' => 0])->validate() && !$settingsWith(['viewMode' => 'nope'])->validate(), 'page size must be at least 1, the view mode one Craft knows');
-$configuredInput = withWebRequest(fn() => HtmlStack::capture(fn(): string => $configured->inputHtmlFor($rel, $b)));
-$configuredAll = html_entity_decode($configuredInput->html . $configuredInput->bodyHtml);
-check(str_contains($input->html, 'statusmenubtn') && !str_contains($configuredInput->html, 'statusmenubtn'), 'field setting: status menu hidden');
-check(str_contains($configuredAll, '"batchSize":5'), 'field setting: 5 elements per page');
-check(str_contains($configuredAll, 'cards'), 'field setting: cards view');
+$configuredList = listOf(usagesOf($configured, $rel, $b)) ?? [];
+check(($list['statusOptions'] ?? []) !== [] && ($configuredList['statusOptions'] ?? null) === [], 'field setting: status menu hidden');
+check(($configuredList['pagination']['perPage'] ?? $configuredList['pagination']['per_page'] ?? null) === 5 && count($configuredList['data']) === 5, 'field setting: 5 elements per page');
+check(($configuredList['viewState']['mode'] ?? null) === 'cards', 'field setting: cards view');
 $a1 = Entry::find()->title('Page A1')->one() ?? throw new RuntimeException('Page A1');
 Usage::$via[(int)$a1->id] ??= [];
 check((string)$a1->getAttributeHtml(Usage::ATTR_TYPE) === 'Entry' && (string)$a1->getAttributeHtml(Usage::ATTR_WHERE) === 'Pages › Page' && (string)$a1->getAttributeHtml(Usage::ATTR_SITE) !== '', 'index columns Type / Where / Site come from the attribute HTML hook (' . $a1->getAttributeHtml(Usage::ATTR_TYPE) . ' / ' . $a1->getAttributeHtml(Usage::ATTR_WHERE) . ')');
@@ -398,7 +427,7 @@ $editionBefore === null ? Context::forgetHidden(Edition::class) : Context::addHi
 check(in_array('authors', $columns['Pro'], true) && !array_intersect(['authors', 'revisionCreator'], $columns['Solo']), 'Craft Solo: no Authors or Last Edited By column to choose (like Entry), Craft Pro: both');
 $unusedHtml = $field->getPreviewHtml($unused->getFieldValue('relations'), $unused);
 check(str_contains($unusedHtml, 'Unused'), 'preview shows "Unused" for Page A1');
-check(str_contains($unusedInput->html, 'Unused'), 'input shows "Unused" for Page A1');
+check(str_contains(usagesOf($field, $unused->getFieldValue('relations'), $unused)['html'], 'Unused'), 'input shows "Unused" for Page A1');
 $rowsOfB = fn(): int => DB::table(CacheRecord::TABLE)->where('sourceElementId', $b->id)->count();
 $before = $rowsOfB();
 (new ResaveElementRelationsJob([['elementId' => 999999999, 'siteId' => (int)$b->siteId], ['elementId' => (int)$b->id, 'siteId' => 999999]]))->handle();
@@ -489,7 +518,7 @@ $unusedA1 = Entry::find()->title('Page A1')->one() ?? throw new RuntimeException
     return [
         $field->inputHtmlFor(new RelationsModel((int)$usedB->id, (int)$usedB->siteId), $usedB),
         $field->inputHtmlFor(new RelationsModel((int)$unusedA1->id, (int)$unusedA1->siteId), $unusedA1),
-        formText(ElementRelations::instance()?->settingsForm()),
+        formText(ElementRelations::instance()?->settingsUi()),
         $editorSees,
         ElementRelations::upgradeUrl(), // as a control panel request builds it
     ];
@@ -500,7 +529,7 @@ check(str_contains($liteSettings, \CraftCms\Cms\t('upsell-settings-heading', cat
 check(!$editorSees, 'Lite: editors never see it');
 Plugins::switchEdition('element-relations', 'pro');
 check(ElementRelations::isPro(), 'switching to Pro makes isPro() true');
-[$proUsed, $proSettings] = withWebRequest(fn(): array => [$field->inputHtmlFor(new RelationsModel((int)$usedB->id, (int)$usedB->siteId), $usedB), formText(ElementRelations::instance()?->settingsForm())]);
+[$proUsed, $proSettings] = withWebRequest(fn(): array => [$field->inputHtmlFor(new RelationsModel((int)$usedB->id, (int)$usedB->siteId), $usedB), formText(ElementRelations::instance()?->settingsUi())]);
 check(!str_contains($proUsed, 'data-element-relations-upsell') && !str_contains($proSettings, 'upsell') && str_contains($proSettings, 'protectInUse'), 'Pro: no upsell anywhere; the settings have the protection switch');
 Plugins::switchEdition('element-relations', $editionBefore);
 check(ElementRelations::isPro() === ($editionBefore === 'pro'), "restored the $editionBefore edition");

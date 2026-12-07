@@ -51,6 +51,7 @@ $editors = UserGroups::getGroupByHandle('editors') ?? throw new RuntimeException
 $usedIn = Fields::getFieldByHandle('usedIn') ?? throw new RuntimeException('No Used in field');
 
 echo json_encode([
+    'siteId' => $skyline->siteId, // the site of the demo's pages (English)
     'skyline' => ['id' => $skyline->id, 'path' => editPath($skyline)],
     'replacement' => ['id' => demoAsset('waiting-on-the-platform.jpg')->id],
     'replaceIn' => [demoEntry('homepage', 'Homepage')->id, demoEntry('journal', 'How to read a station')->id],

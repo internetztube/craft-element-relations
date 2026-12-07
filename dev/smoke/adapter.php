@@ -23,7 +23,6 @@ use CraftCms\Cms\Support\Str;
 use CraftCms\Cms\User\Elements\User;
 use CraftCms\Cms\User\UserPermissions;
 use Internetztube\ElementRelations\ElementRelations;
-use Internetztube\ElementRelations\Elements\Actions\ReplaceRelations;
 use Internetztube\ElementRelations\Elements\Conditions\UsedConditionRule;
 use Internetztube\ElementRelations\Elements\Queries\UsageQuery;
 use Internetztube\ElementRelations\Elements\Usage;
@@ -77,9 +76,7 @@ return function (array $ctx): void {
     $preview = $field->getPreviewHtml($targetCategory->getFieldValue('relations'), $targetCategory);
     check(str_contains($preview, 'Page via Categories field') && str_contains($preview, 'Page via Category link'), 'the field on a category previews its usages');
     check(str_contains($field->getPreviewHtml($sourceTag->getFieldValue('relations'), $sourceTag), t('field-value-unused', category: 'element-relations')) && $targetTag->getFieldValue('relations')->getCount() === 1, 'the field on a tag: Test Tag is unused, Target Tag used once');
-    $input = withWebRequest(fn() => CraftCms\Cms\Support\Facades\HtmlStack::capture(fn(): string => $field->inputHtmlFor($targetCategory->getFieldValue('relations'), $targetCategory)));
-    $decoded = html_entity_decode($input->html . $input->headHtml . $input->bodyHtml);
-    check(str_contains($input->html, 'element-index') && str_contains($decoded, 'Craft.createElementIndex') && preg_match('/usesElement\W+' . $targetCategory->id . '\b/', $decoded) === 1, "the field renders Craft's element index of the category's usages on its edit page");
+    check((listOf(usagesOf($field, $targetCategory->getFieldValue('relations'), $targetCategory))['source']['criteria']['usesElement'] ?? null) === (int)$targetCategory->id, "the field renders Craft's element index of the category's usages on its edit page");
 
     // the usage list: one query across the types, the adapter's included
     $model = new RelationsModel((int)$c->id, (int)$c->siteId);
@@ -184,7 +181,7 @@ return function (array $ctx): void {
 
     // element actions and filters on the adapter's own indexes
     $actions = fn(string $type): array => array_map(fn($action): string => is_array($action) ? (string)($action['type'] ?? '') : (is_string($action) ? $action : $action::class), $type::actions('*'));
-    check(in_array(ReplaceRelations::class, $actions(Category::class), true) && in_array(ReplaceRelations::class, $actions(Tag::class), true), '“Replace everywhere…” on the category and tag indexes');
+    check(hasClientAction(withWebRequest(fn(): array => Category::actions('*')), ElementRelations::EVENT_REPLACE_EVERYWHERE) && hasClientAction(withWebRequest(fn(): array => Tag::actions('*')), ElementRelations::EVENT_REPLACE_EVERYWHERE), '“Replace everywhere…” on the category and tag indexes');
     check(in_array(UsedConditionRule::class, array_map(fn($rule) => $rule::class, Category::createCondition()->getSelectableConditionRules()), true), 'the “Used anywhere” filter on the category index');
 
     // replace and rollback: in the category, tag and global set, and of a category or tag in the fields using them

@@ -87,11 +87,4 @@ class UsageCondition extends ElementCondition
         }
         return parent::isConditionRuleSelectable($rule);
     }
-
-    /** The list's own base rule is never offered ("Add a filter"), only taken from the list's config. */
-    #[Override]
-    protected function validateConditionRule(ConditionRuleInterface $rule): bool
-    {
-        return $rule instanceof UsesElementConditionRule || parent::validateConditionRule($rule);
-    }
 }

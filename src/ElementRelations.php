@@ -30,7 +30,11 @@ use CraftCms\Cms\ProjectConfig\Events\ItemAdded;
 use CraftCms\Cms\ProjectConfig\Events\ItemRemoved;
 use CraftCms\Cms\ProjectConfig\Events\ItemUpdated;
 use CraftCms\Cms\Support\Facades\Elements;
-use CraftCms\Cms\View\TemplateHooks;
+use CraftCms\Cms\Element\Actions\ClientAction;
+use CraftCms\Cms\Cp\RequestedSite;
+use CraftCms\Cms\Support\Facades\HtmlStack;
+use CraftCms\Cms\Support\Facades\Sites;
+use CraftCms\Cms\View\Enums\Position;
 use CraftCms\Cms\Support\Html;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\Twig\Variables\CraftVariable;
@@ -44,8 +48,6 @@ use GraphQL\Type\Definition\Type;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
-use Internetztube\ElementRelations\Elements\Actions\ClientEventElementActions;
-use Internetztube\ElementRelations\Elements\Actions\ReplaceRelations;
 use Internetztube\ElementRelations\Elements\Conditions\UsedConditionRule;
 use Internetztube\ElementRelations\Elements\Queries\UsageQuery;
 use Internetztube\ElementRelations\Elements\Queries\UsesElement;
@@ -100,6 +102,10 @@ class ElementRelations extends Plugin
     public const PERMISSION_REPLACE = 'element-relations-replace';
     public const PERMISSION_ROLLBACK = 'element-relations-rollback';
     public const PERMISSION_IN_USE = 'element-relations-delete-in-use';
+
+    /** The window events Craft's element indexes dispatch for the two replace actions (resources/js/cp.js opens the wizard). */
+    public const EVENT_REPLACE_USAGES = 'element-relations:replace-usages';
+    public const EVENT_REPLACE_EVERYWHERE = 'element-relations:replace-everywhere';
 
     /** Control panel actions that edit, delete or change the status of an element. */
     private const IN_USE_GUARDED_CONTROLLERS = ['elements', 'element-indexes', 'delete-elements', 'assets', 'users'];
@@ -276,8 +282,7 @@ class ElementRelations extends Plugin
      */
     public static function elementTypes(): array
     {
-        /** @var list<class-string<ElementInterface>> */
-        return self::$registeredTypes ??= array_values(Elements::getAllElementTypes());
+        return self::$registeredTypes ??= array_values(array_filter(Elements::getAllElementTypes(), fn(string $type): bool => is_subclass_of($type, ElementInterface::class)));
     }
 
     /** A site (front-end) web request, where templates render for visitors. */
@@ -303,26 +308,27 @@ class ElementRelations extends Plugin
     }
 
     /**
-     * Craft's element index (the field's list, the wizard) is styled by the classic control panel CSS, which Craft 6
-     * pages don't load. In the lowest cascade layer of Craft 6's CSS, so the new control panel keeps its own look
-     * wherever it styles something itself. The classic CSS also expects the text direction on `<body>` and a reset
-     * for plain buttons (sortable column headers), which the classic pages had.
+     * The plugin's control panel script (resources/js/cp.js, served by ScriptController): the field's control and the
+     * replace flow. A plain ES module on Craft's shared modules (`vue`, `@craftcms/cp`, the page's import map), no
+     * build step; its texts come with the page, translated here.
      */
-    public static function registerClassicUi(): void
+    public static function registerCpScript(): void
     {
-        \CraftCms\Cms\Support\Facades\HtmlStack::css(self::classicUiCss(), [], 'element-relations-classic-css');
-        \CraftCms\Cms\Support\Facades\HtmlStack::js(self::CLASSIC_DIR_JS, \CraftCms\Cms\View\Enums\Position::Ready, 'element-relations-classic-dir');
+        $texts = [];
+        foreach (['replace-running', 'rollback-running', 'replace-undo'] as $key) {
+            $texts[$key] = t($key, category: 'element-relations');
+        }
+        $version = (string)filemtime(self::scriptPath());
+        HtmlStack::jsWithVars(fn(string $config): string => "window.ElementRelations = $config;", [[
+            'texts' => $texts + ['error' => t('A server error occurred.')],
+            'events' => ['usages' => self::EVENT_REPLACE_USAGES, 'everywhere' => self::EVENT_REPLACE_EVERYWHERE],
+        ]], Position::Head, 'element-relations-config');
+        HtmlStack::html(Html::tag('script', '', ['type' => 'module', 'src' => Url::actionUrl('element-relations/script', ['v' => $version])]), Position::BodyEnd, 'element-relations-script');
     }
 
-    /** The text direction on `<body>`, which the classic CSS expects. */
-    public const CLASSIC_DIR_JS = "document.body.classList.contains('ltr') || document.body.classList.contains('rtl') || document.body.classList.add(document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr');";
-
-    /** The classic control panel CSS and the button reset (registerClassicUi()). */
-    public static function classicUiCss(): string
+    public static function scriptPath(): string
     {
-        $url = \CraftCms\Cms\craftAsset('legacy/cp/dist/css/cp.css');
-        return '@import url(' . json_encode($url) . ') layer(base);'
-            . ' @layer base { :where(.element-relations, .element-relations-wizard, .element-index-view-menu, .element-relations-menu) button { appearance: none; background: none; border: 0; margin: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; } }';
+        return dirname(__DIR__) . '/resources/js/cp.js';
     }
 
     /** The plugin's own log, storage/logs/element-relations-<date>.log: extractor errors, replacements, rollbacks. */
@@ -362,7 +368,7 @@ class ElementRelations extends Plugin
     }
 
     #[Override]
-    public function settingsForm(\CraftCms\Cms\Form\FormContext $context = new \CraftCms\Cms\Form\FormContext()): ?\CraftCms\Cms\Form\Form
+    public function settingsUi(\CraftCms\Cms\Ui\UiContext $context = new \CraftCms\Cms\Ui\UiContext()): ?\CraftCms\Cms\Ui\Ui
     {
         return SettingsForm::make($this->getSettings());
     }
@@ -378,8 +384,6 @@ class ElementRelations extends Plugin
             'days' => 14,
             'replace_placeholders' => true,
         ]]);
-        // "Replace everywhere…" as a browser event on Craft's Vue indexes (see ClientEventElementActions)
-        $this->app->extend(\CraftCms\Cms\Element\ElementActions::class, fn() => new ClientEventElementActions());
     }
 
     public function boot(): void
@@ -387,9 +391,8 @@ class ElementRelations extends Plugin
         // `usesElement` / `unused` on every element query (Twig, PHP, GraphQL)
         UsesElement::register();
 
-        // the field's input is control panel HTML (Craft's element index), rendered by Craft's own HTML component
-        app(\CraftCms\Cms\Form\FormControlTypes::class)->register(Form\HtmlControl::class);
-        app(\CraftCms\Cms\Plugin\Plugins::class)->addScript('element-relations', \CraftCms\Cms\craftAsset('legacy/cpcompat/dist/legacy-html-control.js'));
+        // the field's input: the plugin's own control (Craft's embedded element index and what is around it)
+        app(\CraftCms\Cms\Ui\UiControlTypes::class)->register(Ui\UsagesControl::class);
 
         // `craft.usages()` in Twig: Usage::find(), everything that uses an element across all element types
         CraftVariable::macro('usages', function (array $criteria = []): UsageQuery {
@@ -436,27 +439,12 @@ class ElementRelations extends Plugin
             }
         });
 
-        // type dropdown in the toolbar of the field's index (Craft's toolbar template offers this hook, nothing else);
-        // Craft's template hooks are scoped (a new set per request in a long-lived worker): registered on every new one
-        $registerToolbar = fn(TemplateHooks $hooks) => $hooks->register('cp.elements.toolbar', function (array &$context): string {
-            if (($context['elementType'] ?? null) !== Usage::class) {
-                return '';
-            }
-            return implode('', array_map(fn(array $menu): string => \CraftCms\Cms\template('element-relations/_field/filter-menu', [
-                'menu' => $menu,
-                'id' => 'element-relations-menu-' . mt_rand(),
-            ], \CraftCms\Cms\View\TemplateMode::Cp), ElementRelationsField::$toolbarMenus));
-        });
-        $this->app->afterResolving(TemplateHooks::class, $registerToolbar);
-        if ($this->app->resolved(TemplateHooks::class)) {
-            $registerToolbar(app(TemplateHooks::class));
-        }
-
-        // "Replace everywhere…" on Craft's Vue indexes: their pages switch without a reload, so its handler comes
-        // with every full control panel page (the root view) of a user who may replace
-        \Illuminate\Support\Facades\View::composer('app', function (): void {
-            if (self::canReplace()) {
-                ReplaceRelations::registerClientEventJs();
+        // the plugin's script comes with every full control panel page: Craft's pages load their JavaScript once and
+        // then switch without a reload. Registered once the request has its route: Craft's composer of the root view
+        // is registered before any plugin's and drains the HTML stack.
+        Event::listen(function (\Illuminate\Routing\Events\RouteMatched $event): void {
+            if ($event->request->isCpRequest() && $event->request->isMethod('GET') && !$event->request->expectsJson()) {
+                self::registerCpScript();
             }
         });
 
@@ -464,7 +452,14 @@ class ElementRelations extends Plugin
         // so switching the edition needs no restart
         Event::listen(function (ElementActionsResolving $event): void {
             if (in_array($event->elementType, self::PRO_ELEMENT_TYPES, true) && self::canReplace()) {
-                $event->actions[] = ReplaceRelations::class;
+                $event->actions[] = new ClientAction(
+                    key: self::EVENT_REPLACE_EVERYWHERE,
+                    label: t('replace-action-label', category: 'element-relations'),
+                    event: self::EVENT_REPLACE_EVERYWHERE,
+                    // the site the index lists (Craft resolves an index's actions with it as the requested site)
+                    detail: ['siteId' => (int)(app(RequestedSite::class)->get() ?? Sites::getCurrentSite())->id],
+                    bulk: false,
+                );
             }
         });
         Event::listen(function (ConditionRulesResolving $event): void {

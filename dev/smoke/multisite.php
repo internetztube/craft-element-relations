@@ -73,13 +73,14 @@ return function (array $ctx): void {
     check((string)$allSitesIn($en)->one()?->getAttributeHtml(Usage::ATTR_SITE) === Sites::getPrimarySite()->getName() . ', German', 'the Site column names every site it is used in, primary site first (' . $allSitesIn($en)->one()?->getAttributeHtml(Usage::ATTR_SITE) . ')');
     $field = Fields::getFieldByHandle('relations');
     assert($field instanceof ElementRelationsField);
-    $captured = withWebRequest(fn() => HtmlStack::capture(fn(): string => $field->inputHtmlFor($target->getFieldValue('relations'), $target)));
-    $input = $captured->html;
-    $js = html_entity_decode($captured->headHtml . $captured->bodyHtml . $captured->html);
-    check(!str_contains($input, 'sitemenubtn') && str_contains($js, '"allSites":true') && str_contains($js, '"usesElementSite":' . $en), 'the field lists the English version\'s usages, from every site (no site menu, allSites and usesElementSite criteria)');
-    check(str_contains($js, '"siteId":' . $en) && !str_contains($input, 'data-param="inSites"'), 'the list\'s base condition names the site; no site dropdown');
+    $usages = usagesOf($field, $target->getFieldValue('relations'), $target);
+    $input = $usages['html'];
+    $list = listOf($usages) ?? [];
+    $criteria = $list['source']['criteria'] ?? [];
+    check(!($list['showSiteMenu'] ?? true) && ($criteria['allSites'] ?? null) === true && ($criteria['usesElementSite'] ?? null) === $en, 'the field lists the English version\'s usages, from every site (no site menu, allSites and usesElementSite criteria)');
+    check(($criteria['siteId'] ?? null) === $en && count($usages['menus']) === 0, 'the list names the site; no site dropdown');
     check(str_contains($input, 'data-element-relations-other-sites') && str_contains($input, 'German') && str_contains($input, '1 usage') && str_contains(html_entity_decode($input), 'site=de'), 'below the list: the other sites whose version is used, linking to the element there');
-    check(str_contains($js, '"attr":"elementRelationsSite"'), 'the index can sort by site');
+    check(in_array('elementRelationsSite', array_column($list['sortOptions'] ?? [], 'value'), true), 'the index can sort by site');
 
     // used on the other site only
     $relDe = new RelationsModel((int)$targetDe->id, $en);
@@ -87,7 +88,7 @@ return function (array $ctx): void {
     $preview = withWebRequest(fn() => $field->getPreviewHtml($targetDe->getFieldValue('relations'), $targetDe));
     check(!str_contains($preview, 'Multi Source') && !str_contains($preview, 'Unused') && str_contains($preview, t('preview-other-sites', category: 'element-relations')) && str_contains($preview, '<craft-badge') && str_contains($preview, 'German'), 'index column on en: no usage of the English version, so a "Used in other sites" status label and German (not "Unused")');
     $inputDeOnly = withWebRequest(fn() => $field->inputHtmlFor($targetDe->getFieldValue('relations'), $targetDe));
-    check(!str_contains($inputDeOnly, 'class="element-index') && str_contains($inputDeOnly, 'data-element-relations-other-sites') && !str_contains($inputDeOnly, t('field-value-unused', category: 'element-relations')), 'the field on en: no list, the German site under "also used in these other sites", not "Unused"');
+    check(usagesOf($field, $targetDe->getFieldValue('relations'), $targetDe)['index'] === null && str_contains($inputDeOnly, 'data-element-relations-other-sites') && !str_contains($inputDeOnly, t('field-value-unused', category: 'element-relations')), 'the field on en: no list, the German site under "also used in these other sites", not "Unused"');
     check(str_contains($inputDeOnly, t('preview-other-sites', category: 'element-relations')) && str_contains($inputDeOnly, '<craft-badge') && !str_contains($inputDeOnly, t('field-headline-other-sites', category: 'element-relations')) && str_contains($inputDeOnly, '<craft-chip'), 'nothing uses it here: a "Used in other sites" status label (where "Unused" would be), not "Also used…", and the sites as Craft chips (Craft 6: <craft-badge>, <craft-chip>)');
     // an editor who may not edit the German site: still not "Unused", the site named without a link (Craft Pro, in
     // memory: in Solo everyone may do everything)

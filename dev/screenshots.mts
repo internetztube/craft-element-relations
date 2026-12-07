@@ -39,6 +39,7 @@ const DEBUGGING_PORT = 9333;
 
 /** Paths and ids of the demo elements, from dev/screenshots.php. */
 interface DemoTargets {
+    siteId: number;
     /** the asset most screenshots show */
     skyline: { id: number, path: string };
     /** the asset the replace shots replace it with */
@@ -144,6 +145,10 @@ window.regionOf = (elements, padding = 0) => {
     const right = Math.max(...boxes.map((b) => b.right)), bottom = Math.max(...boxes.map((b) => b.bottom));
     return { x: left - padding, y: top - padding, width: right - left + 2 * padding, height: bottom - top + 2 * padding };
 };
+/** An element's box without the padding a compared region gets: one that fills its dialog would show the page behind it. */
+window.inset = (element, by = 6) => ({
+    getBoundingClientRect: () => { const b = element.getBoundingClientRect(); return { left: b.left + by, right: b.right - by, top: b.top + 6, bottom: b.bottom - 6 }; },
+});
 /** An element's rows, as wide as the content pane it is in (the window then starts at the pane's edge). */
 window.inPane = (element) => ({
     getBoundingClientRect: () => {
@@ -156,6 +161,10 @@ window.filterButton = () => [...document.querySelectorAll('.element-index craft-
 /** Collapses Craft's nav, or brings it back (Craft 6: "Collapse" at the bottom of the nav). */
 window.toggleNav = () => document.querySelector('.cp-sidebar__footer craft-nav-item')?.click();
 /** A table's header row and its first rows (long lists are cut for a closer look). */
+/** A view mode button of the field's list ("Display in a table" / "Display as cards"). */
+window.viewMode = (mode) => deep('button, craft-button, label, input', fieldList()).find((b) => new RegExp(mode, 'i').test((b.getAttribute('title') ?? '') + (b.getAttribute('aria-label') ?? '') + (b.getAttribute('value') ?? '')));
+/** A settings field by its label (Craft 6: <craft-field> with the label in a <span>). */
+window.settingField = (label) => deep('craft-field').find((field) => [...field.children].some((child) => child.textContent.trim().startsWith(label)));
 window.firstRows = (selector, count) => {
     const table = $$(selector)[0];
     if (!table) return [];
@@ -194,45 +203,41 @@ const UNUSED_FILTER_ACT = `
             await sleep(200);
         `;
 const TICK_USAGES_ACT = `
-            await indexReady(fieldIndex(), 'the usage list');
-            const index = fieldIndex();
-            // the demo's usages to replace in, each with its rows in every site
-            $$('.element-relations tbody tr[data-id]')
-                .filter((row) => ${JSON.stringify(demo.replaceIn)}.includes(Number(row.dataset.id)))
-                .forEach((row) => index.view.elementSelect.selectItem($(row)));
-            await until(() => replaceButton(), 'the Replace… button');
+            await listReady('the usage list');
+            // the demo's usages to replace in
+            fieldRows().filter((row) => ${JSON.stringify(demo.replaceIn)}.includes(Number(row.dataset.indexId))).forEach(tick);
+            await until(() => actionsMenu(), 'the Actions menu');
             await sleep(600);
         `;
 const OPEN_WIZARD_ACT = `
-            replaceButton().click();
-            await until(() => document.querySelector('.element-relations-wizard'), 'the wizard');
+            replaceAction().click();
+            await until(() => wizard(), 'the wizard');
             await sleep(800);
-            const picker = $('.element-relations-wizard .elementselect').data('elementSelect');
-            picker.showModal();
-            // Craft 6's picker: its own index in a modal; tick the replacement's row, then "Select"
-            const pickerRow = () => $$('tr[data-index-id="${demo.replacement.id}"]').find((row) => !row.closest('.element-relations'));
+            byText('.element-relations-wizard craft-button', 'Choose')[0].click();
+            // Craft's picker: its own index in a modal; tick the replacement's row, then "Select"
+            const pickerRow = () => document.querySelector('.element-selector-modal-host [data-index-id="${demo.replacement.id}"]');
             await until(() => pickerRow(), 'the picker');
             await sleep(600);
-            pickerRow().querySelector('craft-checkbox').click();
+            tick(pickerRow());
             await sleep(400);
             // the modal's "Select" (in its shadow DOM)
-            const modal = pickerRow().closest('craft-element-selector-modal');
-            const select = [...(modal.shadowRoot ?? modal).querySelectorAll('craft-button, button')].find((b) => b.textContent.trim() === 'Select');
-            if (!select) throw new Error('No Select button in: ' + (modal.shadowRoot?.innerHTML ?? '').replace(/<style[\\s\\S]*?<\\/style>/g, '').slice(0, 600));
-            select.click();
-            await until(() => document.querySelector('.element-relations-wizard [data-review-to]')?.textContent.trim(), 'the chosen replacement');
-            // the whole review (summary and the sites line) in view, step 1 may scroll off
-            document.querySelector('.element-relations-wizard').lastElementChild.scrollIntoView({ block: 'end' });
-            await sleep(700);
+            byText('craft-button, button', 'Select')[0].click();
+            await until(() => document.querySelector('.element-relations-wizard [data-element-relations-to]'), 'the chosen replacement');
+            await sleep(900);
         `;
+/** Craft's delete dialog for the guide, as its edit page's "Delete asset" opens it, with the plugin's usages unfolded. */
 const DELETE_DIALOG_ACT = `
-            new Craft.ElementDeletionManager('CraftCms\\\\Cms\\\\Asset\\\\Elements\\\\Asset', [${demo.guide.id}], { siteId: 1 });
-            await until(() => $$('.modal').some((m) => /Element Relations found/.test(m.textContent)), 'the delete dialog', 30000);
+            new Craft.ElementDeletionManager('CraftCms\\\\Cms\\\\Asset\\\\Elements\\\\Asset', [${demo.guide.id}], { siteId: ${demo.siteId} });
+            await until(() => blockers().some((b) => /Element Relations found/.test(b.textContent)), 'the delete dialog', 30000);
             await sleep(800);
             // open the usages, like clicking the toggle
-            $$('.modal .fieldtoggle').at(-1)?.click();
-            await sleep(1500);
+            window.ourBlocker = () => blockers().find((b) => /Element Relations found/.test(b.textContent));
+            ourBlocker().querySelector('[aria-controls]').click();
+            await listReady('the usage list in the dialog', () => ourBlocker());
+            await sleep(800);
+            window.dialog = () => ourBlocker().closest('.cp-modal, dialog') ?? ourBlocker().parentElement.parentElement;
         `;
+const CLOSE_DIALOG_ACT = `byText('craft-button, button', 'Close').at(-1)?.click(); await sleep(400);`;
 
 const SHOTS: Shot[] = [
     {
@@ -247,7 +252,7 @@ const SHOTS: Shot[] = [
         title: 'See where every element is used',
         text: 'Everything that links to it, in one list: entries, nested entries, links and Markdown text.',
         path: demo.skyline.path,
-        act: `await indexReady(fieldIndex(), 'the usage list');`,
+        act: `await listReady('the usage list');`,
     },
     {
         // the README's first image: the same page at a narrower window with Craft's sidebar collapsed, so the field reads
@@ -261,7 +266,7 @@ const SHOTS: Shot[] = [
         title: 'See where every element is used',
         text: 'Everything that links to it, in one list: entries, nested entries, links and Markdown text.',
         path: demo.skyline.path,
-        act: `toggleNav(); await sleep(600); await indexReady(fieldIndex(), 'the usage list');`,
+        act: `toggleNav(); await sleep(600); await listReady('the usage list');`,
         after: `toggleNav(); await sleep(300);`,
     },
     {
@@ -279,8 +284,8 @@ const SHOTS: Shot[] = [
     {
         name: 'readme-replace', viewport: { width: 1120, height: 700 },
         points: ['Pick the replacement with Craft’s own picker', 'Untick what should keep the element', 'A summary before anything changes'],
-        focus: `wizardSlideout()`,
-        highlight: `[[document.querySelector('.element-relations-wizard__review')], [wizardSlideout().querySelector('button[type="submit"]')]]`,
+        focus: `wizard()`,
+        highlight: `[[document.querySelector('.element-relations-wizard__review')], [wizardSubmit()]]`,
         inset: false,
         caption: 'Replace it everywhere, with a review first',
         title: 'Review, then replace',
@@ -291,41 +296,44 @@ const SHOTS: Shot[] = [
     {
         name: 'readme-protect', viewport: { width: 1120, height: 700 }, user: 'jonas',
         points: ['Live usages stop the delete', 'In Craft’s own delete dialog, “Replace…” right there', 'No “Delete anyway” without the permission'],
-        focus: `$$('.modal').filter((m) => /Element Relations found/.test(m.textContent)).at(-1)`,
-        highlight: `[[...$$('.modal h2, .modal h3')].filter((e) => /Element Relations found/.test(e.textContent)).slice(-1)]`,
+        focus: `dialog()`,
+        highlight: `[[ourBlocker().firstElementChild]]`,
         inset: false,
         caption: 'Can’t be deleted while in use',
         title: 'Can’t be deleted while in use',
         text: 'The homepage and an article link to the guide. Element Relations stops the delete and lists them.',
         path: demo.guide.path,
         act: `${DELETE_DIALOG_ACT}`,
-        after: `$$('.modal').at(-1)?.querySelector('button.btn:not(.submit)')?.click(); await sleep(300);`,
+        after: `${CLOSE_DIALOG_ACT}`,
     },
     {
         name: 'type-menu',
         points: ['A count per element type', 'With Craft’s search, sorting and status menu'],
-        focus: `[inPane(document.querySelector('.element-relations')), typeMenu()]`,
-        highlight: `[[typeMenu()]]`,
+        focus: `inPane(document.querySelector('.element-relations'))`,
+        highlight: `[[document.querySelector('[data-element-relations-menu]')]]`,
         title: 'Filter by element type',
         text: 'Counts per type, plus Craft’s own search, sorting, status menu and pagination.',
         path: demo.portrait.path,
         act: `
-            await indexReady(fieldIndex(), 'the usage list');
-            $('[data-element-relations-menu][data-param="elementTypes"] .menubtn').data('menubtn').showMenu();
-            await sleep(500);
+            await listReady('the usage list');
+            const select = document.querySelector('[data-element-relations-menu] select');
+            select.value = [...select.options].find((option) => option.textContent.trim().startsWith('Users')).value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            await sleep(400);
+            await listReady('the users');
         `,
     },
     {
         name: 'cards',
         points: ['Table or cards, like every index', 'More columns in the View menu'],
         focus: `inPane(document.querySelector('.element-relations'))`,
-        highlight: `[[fieldIndex().$viewModeBtnContainer?.[0]]]`,
+        highlight: `[[viewMode('cards').parentElement]]`,
         title: 'Table or cards',
         text: 'The field is Craft’s own element index, so it looks and works like the rest of the control panel.',
         path: demo.skyline.path,
-        act: `await indexReady(fieldIndex(), 'the usage list'); document.querySelector('.element-relations [data-view="cards"]').click(); await indexReady(fieldIndex(), 'cards');`,
+        act: `await listReady('the usage list'); viewMode('cards').click(); await sleep(400); await listReady('cards');`,
         // back to the table (Craft remembers the view), where the replace shots tick rows
-        after: `document.querySelector('.element-relations [data-view="table"]').click(); await indexReady(fieldIndex(), 'the table');`,
+        after: `viewMode('table').click(); await sleep(400); await listReady('the table');`,
     },
     {
         name: 'entry-tab',
@@ -335,7 +343,7 @@ const SHOTS: Shot[] = [
         title: 'On any element type',
         text: 'Add the field to entries, assets or users, for example on its own tab.',
         path: demo.hongKong.path,
-        act: `clickTab('Used in'); await sleep(300); await indexReady(fieldIndex(), 'the usage list');`,
+        act: `clickTab('Used in'); await sleep(300); await listReady('the usage list');`,
     },
     {
         name: 'index-column', viewport: { width: 1600 },
@@ -361,20 +369,21 @@ const SHOTS: Shot[] = [
     },
     {
         name: 'replace',
-        points: ['Tick the usages, like in any index', 'Or all in the list, on every page', 'Its own button, next to Craft’s'],
+        points: ['Tick the usages, like in any index', 'Or all in the list, on every page', 'In the list’s Actions menu'],
         focus: `inPane(document.querySelector('.element-relations'))`,
-        highlight: `[[replaceButton()]]`,
+        highlight: `[[actionsMenu(), replaceAction()].filter((e) => e.getClientRects().length)]`,
         title: 'Replace it where you choose',
         text: 'Tick usages in the list and choose “Replace…”. Every field and plugin is rewritten the same way it was read.',
         path: demo.skyline.path,
-        act: `${TICK_USAGES_ACT}`,
+        // the Actions menu open, as after a click on it
+        act: `${TICK_USAGES_ACT} actionsMenu().click(); await sleep(600);`,
     },
     {
         name: 'wizard',
         points: ['Pick the replacement with Craft’s own picker', 'Untick what should keep the element', 'A summary before anything changes'],
-        focus: `wizardSlideout()`,
-        highlight: `[[document.querySelector('.element-relations-wizard__review')], [wizardSlideout().querySelector('button[type="submit"]')]]`,
-        cover: `wizardSlideout()`,
+        focus: `wizard()`,
+        highlight: `[[document.querySelector('.element-relations-wizard__review')], [wizardSubmit()]]`,
+        cover: `wizard()`,
         caption: 'Replace, with a review first',
         title: 'Review, then replace',
         text: 'Pick the replacement, check the usages, read the summary. Then it runs in the background.',
@@ -384,12 +393,12 @@ const SHOTS: Shot[] = [
         name: 'background',
         points: ['Saving many entries never blocks the page', 'Keep working while it runs'],
         focus: `inPane(document.querySelector('.element-relations'))`,
-        highlight: `[$$('.notification')]`,
+        highlight: `[[document.querySelector('#messages')]]`,
         title: 'Runs in the background',
         text: 'Replacements run as queue jobs, as the user who started them. The notice follows the job.',
         act: `
-            wizardSlideout().querySelector('button[type="submit"]').click();
-            await until(() => $$('.notification').some((n) => /background/.test(n.textContent)), 'the running notice');
+            wizardSubmit().click();
+            await until(() => notices().some((n) => /background/.test(n)), 'the running notice');
             await sleep(400);
         `,
     },
@@ -397,18 +406,18 @@ const SHOTS: Shot[] = [
         name: 'undo',
         points: ['Undo right in the notice', 'Entries get a revision with a note'],
         focus: `inPane(document.querySelector('.element-relations'))`,
-        highlight: `[[document.querySelector('[data-element-relations-undo]').closest('.notification') ?? document.querySelector('[data-element-relations-undo]')]]`,
+        highlight: `[[document.querySelector('#messages')]]`,
         title: 'Undo in one click',
         text: 'When the job is done, the list refreshes and the notice offers Undo.',
         act: `
-            await until(() => document.querySelector('[data-element-relations-undo]'), 'the result with Undo', 90000);
-            await indexReady(fieldIndex(), 'the refreshed list');
+            await until(() => deep('[data-element-relations-undo]').length, 'the result with Undo', 90000);
+            await listReady('the refreshed list');
             await sleep(500);
         `,
         // undo it (also a queue job), so the demo stays as it was
         after: `
-            document.querySelector('[data-element-relations-undo]').click();
-            await until(() => $$('.notification').some((n) => /Rolled back/.test(n.textContent)), 'the undo', 90000);
+            deep('[data-element-relations-undo]')[0].click();
+            await until(() => notices().some((n) => /Rolled back/.test(n)), 'the undo', 90000);
             await sleep(800);
         `,
     },
@@ -423,11 +432,11 @@ const SHOTS: Shot[] = [
         // one more replacement that stays applied for the shot (rolled back right after), so the history shows both
         // states and the Roll back / Revert to revisions buttons
         act: `
-            const response = await Craft.sendActionRequest('POST', 'element-relations/replace/replace', { data: {
-                fromId: ${demo.skyline.id}, toId: ${demo.replacement.id}, siteId: 1, sourceIds: [${demo.replaceIn[0]}],
-            } });
-            await waitForOperation(response.data.operationId);
-            sessionStorage.setItem('demoOperationId', String(response.data.operationId));
+            const response = await action('element-relations/replace/replace', {
+                fromId: ${demo.skyline.id}, toId: ${demo.replacement.id}, siteId: ${demo.siteId}, sourceIds: [${demo.replaceIn[0]}],
+            });
+            await waitForOperation(response.operationId);
+            sessionStorage.setItem('demoOperationId', String(response.operationId));
         `,
         reload: true,
         afterReload: `
@@ -441,7 +450,7 @@ const SHOTS: Shot[] = [
         `,
         after: `
             const operationId = Number(sessionStorage.getItem('demoOperationId'));
-            await Craft.sendActionRequest('POST', 'element-relations/replace/rollback', { data: { operationId } });
+            await action('element-relations/replace/rollback', { operationId });
             await waitForOperation(operationId);
             toggleNav();
             await sleep(300);
@@ -452,13 +461,13 @@ const SHOTS: Shot[] = [
     {
         name: 'in-use-dialog', user: 'jonas',
         points: ['Live usages stop the delete', 'In Craft’s own delete dialog, “Replace…” right there', 'No “Delete anyway” without the permission'],
-        focus: `$$('.modal').filter((m) => /Element Relations found/.test(m.textContent)).at(-1)`,
-        highlight: `[[...$$('.modal h2, .modal h3')].filter((e) => /Element Relations found/.test(e.textContent)).slice(-1)]`,
+        focus: `dialog()`,
+        highlight: `[[ourBlocker().firstElementChild]]`,
         title: 'Can’t be deleted while in use',
         text: 'The homepage and an article link to the guide. Element Relations stops the delete and lists them.',
         path: demo.guide.path,
         act: `${DELETE_DIALOG_ACT}`,
-        after: `$$('.modal').at(-1)?.querySelector('button.btn:not(.submit)')?.click(); await sleep(300);`,
+        after: `${CLOSE_DIALOG_ACT}`,
     },
     {
         name: 'delete-compare', user: 'jonas', viewport: { height: 1500 },
@@ -472,12 +481,12 @@ const SHOTS: Shot[] = [
                 protect: false,
                 act: `
                     window.confirm = () => false; // no blocker means Craft's plain confirm(): cancelled, nothing is deleted
-                    new Craft.ElementDeletionManager('CraftCms\\\\Cms\\\\Asset\\\\Elements\\\\Asset', [${demo.guide.id}], { siteId: 1 });
-                    await until(() => $$('.modal').some((m) => /Before deleting/.test(m.textContent)), 'Craft’s delete dialog', 30000);
+                    new Craft.ElementDeletionManager('CraftCms\\\\Cms\\\\Asset\\\\Elements\\\\Asset', [${demo.guide.id}], { siteId: ${demo.siteId} });
+                    await until(() => blockers().length, 'Craft’s delete dialog', 30000);
                     await sleep(1500);
-                    if ($$('.modal').some((m) => /Element Relations/.test(m.textContent))) throw new Error('The plugin’s part is still in the dialog');
+                    if (blockers().some((b) => /Element Relations/.test(b.textContent))) throw new Error('The plugin’s part is still in the dialog');
                     // the dialog's heading and its checks, without the empty space and the buttons below
-                    window.dialogChecks = () => { const m = $$('.modal').at(-1); return [m.querySelector('.body > h1'), m.querySelector('.edm-blockers')]; };
+                    window.dialogChecks = () => [deep('.edm-heading').at(-1), blockers()[0].parentElement].map((e) => inset(e, 16));
                 `,
                 region: `dialogChecks()`,
             },
@@ -485,15 +494,8 @@ const SHOTS: Shot[] = [
                 label: 'Craft 6 with Element Relations',
                 protect: true,
                 act: `
-                    visibleModal()?.hide();
-                    await sleep(800);
-                    new Craft.ElementDeletionManager('CraftCms\\\\Cms\\\\Asset\\\\Elements\\\\Asset', [${demo.guide.id}], { siteId: 1 });
-                    await until(() => $$('.modal').some((m) => /Element Relations found/.test(m.textContent)), 'the delete dialog', 30000);
-                    // opened, like a user would to see which elements
-                    const ours = [...$$('.modal').at(-1).querySelectorAll('.edm-blocker')].find((b) => /Element Relations found/.test(b.textContent));
-                    ours.querySelector('button, [role="button"], .fieldtoggle')?.click();
-                    await until(() => ours.querySelector('.element-relations tbody tr[data-id], tbody tr'), 'the usage list in the dialog', 15000);
-                    await sleep(1500);
+                    ${CLOSE_DIALOG_ACT}
+                    ${DELETE_DIALOG_ACT}
                 `,
                 region: `dialogChecks()`,
             },
@@ -511,48 +513,43 @@ const SHOTS: Shot[] = [
             {
                 label: 'Craft’s delete dialog',
                 act: `
-                    new Craft.ElementDeletionManager('CraftCms\\\\Cms\\\\Asset\\\\Elements\\\\Asset', [${demo.skyline.id}], { siteId: 1 });
-                    await until(() => $$('.modal h2, .modal h3').some((h) => /is related by/.test(h.textContent)), 'the delete dialog', 30000);
+                    new Craft.ElementDeletionManager('CraftCms\\\\Cms\\\\Asset\\\\Elements\\\\Asset', [${demo.skyline.id}], { siteId: ${demo.siteId} });
+                    window.craftBlocker = () => blockers().find((b) => /is (related|referenced) by/.test(b.textContent));
+                    await until(() => craftBlocker(), 'the delete dialog', 30000);
                     await sleep(800);
-                    window.craftBlocker = () => $$('.modal h2, .modal h3').find((h) => /is related by/.test(h.textContent)).parentElement.parentElement;
-                    craftBlocker().querySelector('.fieldtoggle')?.click();
+                    craftBlocker().querySelector('[aria-controls]')?.click();
                     await sleep(2500); // the related elements load into the expanded part
                 `,
-                region: `craftBlocker()`,
+                region: `inset(craftBlocker())`,
             },
             {
                 label: 'Element Relations',
                 act: `
-                    $$('.modal').at(-1)?.querySelector('button.btn:not(.submit)')?.click();
-                    await sleep(500);
-                    await indexReady(fieldIndex(), 'the usage list');
-                    const index = fieldIndex();
-                    $$('.element-relations tbody tr[data-id]').forEach((row) => index.view.elementSelect.selectItem($(row)));
-                    await until(() => replaceButton(), 'the Replace… button');
-                    replaceButton().click();
-                    await until(() => document.querySelector('.element-relations-wizard'), 'the wizard');
+                    ${CLOSE_DIALOG_ACT}
+                    await listReady('the usage list');
+                    fieldRows().forEach(tick);
+                    await until(() => actionsMenu(), 'the Actions menu');
+                    replaceAction().click();
+                    await until(() => wizard(), 'the wizard');
                     await sleep(1200);
-                    window.wizardUsages = () => {
-                        const boxes = $$('.element-relations-wizard input[type="checkbox"]');
-                        const heading = $$('.element-relations-wizard h2, .element-relations-wizard h3, .element-relations-wizard legend').find((h) => /Where/.test(h.textContent));
-                        return [heading, ...boxes.map((box) => box.closest('li, tr, label, div'))];
-                    };
+                    window.wizardUsages = () => [byText('.element-relations-wizard h2', '2Where')[0] ?? [...document.querySelectorAll('.element-relations-wizard h2')][1], document.querySelector('.element-relations-wizard__usages')];
                 `,
                 region: `wizardUsages()`,
             },
         ],
-        after: `wizardSlideout()?.querySelector('button:not([type="submit"])')?.click(); await sleep(300);`,
+        after: `byText('craft-button, button', 'Cancel').at(-1)?.click(); await sleep(300);`,
     },
     {
         name: 'field-settings',
         points: ['Like Craft’s relation fields', 'Authors switch the view in the index', 'How many usages an index column shows'],
-        focus: `['View Mode', 'Show the status menu', 'Elements per page', 'Elements in index columns'].map((label) => inPane(byText('label', label)[0]?.closest('.field, craft-field')))`,
-        highlight: `[[byText('label', 'Elements in index columns')[0]?.closest('.field, craft-field')]]`,
+        focus: `['View Mode', 'Show the status menu', 'Elements per page', 'Elements in index columns'].map((label) => inPane(settingField(label)))`,
+        highlight: `[[settingField('Elements in index columns')]]`,
         inset: false,
         title: 'Field settings',
         text: 'View mode, status menu, page size, and how many usages an index column shows.',
         path: demo.usedInField.path,
-        act: `await sleep(500);`,
+        // Craft 6 scrolls the pane, not the window
+        act: `await until(() => settingField('View Mode'), 'the field settings'); settingField('View Mode').scrollIntoView({ block: 'start' }); await sleep(500);`,
     },
     {
         name: 'permissions',
@@ -616,7 +613,9 @@ async function measure(browser: Browser, shot: Shot): Promise<Area> {
         const first = focus();
         // under Craft's sticky header when scrolled
         if (first && (first.y < 0 || first.y + first.height > innerHeight)) {
-            window.scrollBy(0, Math.round(first.y) - 60);
+            // Craft 6 scrolls the content pane, not the window: the innermost scrolling box around a field
+            const pane = [...document.querySelectorAll('*')].findLast((e) => e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.querySelector('craft-field, .element-index'));
+            (pane ?? window).scrollBy(0, Math.round(first.y) - (pane ? pane.getBoundingClientRect().top + 16 : 60));
             await sleep(400);
         }
         const groups = (${shot.highlight ?? '[]'}).filter((group) => [group].flat().filter(Boolean).length).map((group) => regionOf(group, 6));

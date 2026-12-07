@@ -191,8 +191,8 @@ class Relations extends ObjectType implements SingularTypeInterface
                 'resolve' => function (RelationsModel $source, array $arguments): array {
                     /** @var Arguments $arguments GraphQL checked them against the field's arguments */
                     [$model, $args] = self::scoped($source, $arguments);
-                    // never more than Craft's maxGraphqlResults, like Craft's own queries
-                    $max = Cms::config()->maxGraphqlResults;
+                    // never more than Craft's `gql.maxResults`, like Craft's own queries
+                    $max = Cms::config()->gql->maxResults;
                     $limit = $arguments['limit'] ?? null;
                     if ($max && ($limit === null || $limit > $max)) {
                         $limit = $max;

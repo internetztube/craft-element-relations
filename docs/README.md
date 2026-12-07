@@ -48,13 +48,13 @@ A “Used anywhere” rule in Craft's filter. It works on any source, with Craft
 
 ## Replace it where you choose
 
-Tick the usages in the field's list, like in any element index, and choose **Replace…** in its action bar. Narrow the list first with search, the type dropdown or the filter. Craft ticks within one page; the wizard then offers all usages in the list, on every page. **Replace everywhere…** on an element index takes all usages of an element.
+Tick the usages in the field's list, like in any element index, and choose **Replace…** in its **Actions** menu. Narrow the list first with search, the type dropdown or the filter. Craft ticks within one page; the wizard then offers all usages in the list, on every page. **Replace everywhere…** on an element index takes all usages of an element.
 
 ![Replace it where you choose](screenshots/replace.jpg)
 
 ## Review, then replace
 
-A slideout with the replacement (Craft's element picker), the usages (untick what should keep the element) and a summary of what will change. Every supported field and plugin is rewritten the same way it was read. Only elements the user may save, and fields they may edit, are touched.
+A dialog with the replacement (Craft's element picker), the usages (untick what should keep the element) and a summary of what will change. Every supported field and plugin is rewritten the same way it was read. Only elements the user may save, and fields they may edit, are touched.
 
 ![Review, then replace](screenshots/wizard.jpg)
 
@@ -80,9 +80,9 @@ Utilities → Element Relations lists every replacement. **Roll back** swaps the
 
 Editors can't delete what live content uses, or take it offline. Deleting (also for one site), disabling (also for one site), an expiry date in the past or a post date in the future are refused, on the edit page and in the index actions. The error says where the element is used. Only live usages count: a draft or a disabled entry that points to it does not block. The permission “Delete or disable elements that are in use” lets a user through. Console commands, migrations and queue jobs are never blocked.
 
-On Craft 5.10 and later, this starts in Craft's own delete dialog. The live usages are listed as an issue to address, with **Replace…** (the replace wizard for all of them) and, only for users with the permission, **Delete anyway**.
+Deleting from an element's edit page starts in Craft's own delete dialog. The live usages are listed as an issue to address, with **Replace…** (the replace wizard for all of them) and, only for users with the permission, **Delete anyway**.
 
-The same PDF, deleted by an editor, once with Craft's own checks and once with Element Relations. Craft finds one relation and the CKEditor links. Element Relations also finds the homepage's Link field, the Newsletter form and a menu. The editor may not view that menu, so it is counted but not named.
+The same PDF, deleted by an editor, once with Craft's own checks and once with Element Relations. Craft warns that fields reference the asset and lets the editor ignore that. Element Relations names the elements, lists them, and stops the delete until they are replaced.
 
 ![What Craft's delete dialog misses](screenshots/delete-compare.jpg)
 
