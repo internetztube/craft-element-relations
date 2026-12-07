@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'الإعدادات العامة لـ SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'يعيد بناء ذاكرة العلاقات المؤقتة لكل العناصر في مهام قائمة الانتظار. استخدمه بعد تغييرات يدوية في قاعدة البيانات.',
     'utility-form-rebuild-cache-button-label' => 'إعادة بناء الذاكرة المؤقتة',
     'utility-form-rebuild-cache-success-notice' => 'أُضيفت إعادة البناء إلى قائمة الانتظار.',

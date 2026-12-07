@@ -27,7 +27,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Internetztube\ElementRelations\ElementRelations;
 use Internetztube\ElementRelations\Elements\Conditions\UsedConditionRule;
-use Internetztube\ElementRelations\Elements\Conditions\UsesElementConditionRule;
 use Internetztube\ElementRelations\Elements\Queries\UsageQuery;
 use Internetztube\ElementRelations\Elements\Usage;
 use Internetztube\ElementRelations\Events\ElementExtractorsResolving;
@@ -113,6 +112,11 @@ return function (array $ctx): void {
     $ours = array_values(array_filter($model->getGlobalUsages(), fn(GlobalUsage $usage): bool => $usage->provider === 'smoke'));
     check(in_array(SmokeSettingsUsage::class, RelationsModel::globalUsageProviders(), true) && count($ours) === 1 && $ours[0]->getUiLabel() === 'Smoke settings: logo', 'GlobalUsageProvidersResolving adds a provider; its usage is listed');
     check($ours[0]->getId() === 'smoke:logo' && $ours[0]->getIcon() === 'gear' && str_contains((string)$ours[0]->getCpEditUrl(), 'settings/plugins/smoke') && GlobalUsage::get('smoke:logo') === null, 'a global usage has an id, icon and edit URL (and is not loaded by id)');
+    // an index page prefetches its elements' usages, these too
+    RelationsModel::prefetch([(int)$asset->id], 5, (int)$asset->siteId);
+    $prefetched = (new RelationsModel((int)$asset->id, (int)$asset->siteId))->getGlobalUsages();
+    RelationsModel::forgetPrefetched();
+    check(count(array_filter($prefetched, fn(GlobalUsage $usage): bool => $usage->provider === 'smoke')) === 1, 'an index page’s prefetch holds it too');
     $field = Fields::getFieldByHandle('relations');
     assert($field instanceof ElementRelationsField);
     $html = withWebRequest(fn(): string => $field->inputHtmlFor($model, $asset));
@@ -160,20 +164,8 @@ return function (array $ctx): void {
     check($used->getLabel() !== '' && $used->matchElement($asset) && $used->matchElement($unusedAsset) === $inUse, '“Used anywhere” on: matches an element in use, not one that is unused');
     check((new UsedConditionRule(['value' => false]))->matchElement($asset) === false, '“Used anywhere” off: does not match an element in use');
     $target = $ctx['target'];
-    $rule = new UsesElementConditionRule(['elementId' => $target->id]);
     $a1 = Entry::find()->title('Page A1')->one() ?? throw new RuntimeException('A1');
     $unrelated = Entry::find()->section('pages')->title('Page B')->one() ?? throw new RuntimeException('B');
-    $sourceIds = (new RelationsModel((int)$target->id, (int)$target->siteId))->getSourceElementIds([]);
-    check($rule->getLabel() !== '' && formText($rule->getForm()) === '' && $rule->matchElement($a1) === in_array((int)$a1->id, $sourceIds, true), 'the list rule matches what uses the element, and has nothing to show');
-    check($rule->matchElement($unrelated) === in_array((int)$unrelated->id, $sourceIds, true), 'and not what does not use it');
-    $sorted = function (array $ids): array {
-        $ids = array_map('intval', $ids);
-        sort($ids);
-        return $ids;
-    };
-    $narrowed = Entry::find()->status(null);
-    $narrowed->where(fn(Illuminate\Database\Query\Builder $query) => $rule->modifyQuery($query, $narrowed));
-    check($sorted($narrowed->ids()) === $sorted(Entry::find()->status(null)->usesElement($target->id)->ids()), 'on a query, the list rule keeps what uses the element');
     // the refresh queue pushes a job as soon as a batch is full, not only at the end of the request
     $settings = ElementRelations::instance()?->getSettings() ?? throw new RuntimeException('settings');
     $batchSize = $settings->bulkRefreshBatchSize;
@@ -187,7 +179,6 @@ return function (array $ctx): void {
     $settings->bulkRefreshBatchSize = $batchSize;
     check($afterOne === $queuedBefore && $queueCount() === $queuedBefore + 1, 'the refresh queue pushes a job once a batch is full (batch size 2)');
     flushQueue();
-    check(UsesElementConditionRule::idsIn(json_encode(['conditionRules' => [['class' => UsesElementConditionRule::class, 'elementId' => $target->id]]])) === [(int)$target->id] && UsesElementConditionRule::idsIn('not json') === [], "a request's condition config, as JSON, gives the list's element");
 
     // --- every built-in replacer passes on what is not its own: a plain text field, an element type it doesn't read
     $plain = new PlainText(['handle' => 'smokePlain']);

@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Internetztube\ElementRelations\Fields;
 
 use CraftCms\Cms\Cp\Html\ElementHtml;
-use CraftCms\Cms\Cp\Html\ElementIndexHtml;
 use CraftCms\Cms\Cp\Html\PreviewHtml;
 use CraftCms\Cms\Cp\Html\StatusHtml;
 use CraftCms\Cms\Database\Table;
 use CraftCms\Cms\Element\Contracts\ElementInterface;
 use CraftCms\Cms\Element\ElementCollection;
+use CraftCms\Cms\Element\EmbeddedElementIndex;
 use CraftCms\Cms\Element\Queries\Contracts\ElementQueryInterface;
 use CraftCms\Cms\Element\Queries\ElementQuery;
 use CraftCms\Cms\Field\Contracts\PreviewableFieldInterface;
@@ -19,21 +19,18 @@ use CraftCms\Cms\Field\Field;
 use CraftCms\Cms\Field\FieldContext;
 use CraftCms\Cms\FieldLayout\FieldLayoutTab;
 use CraftCms\Cms\FieldLayout\LayoutElements\CustomField;
-use CraftCms\Cms\Form\Contracts\Control;
-use CraftCms\Cms\Form\Controls\Choice;
-use CraftCms\Cms\Form\Controls\Lightswitch;
-use CraftCms\Cms\Form\Controls\Number;
-use CraftCms\Cms\Form\Form;
-use CraftCms\Cms\Form\FormContext;
-use CraftCms\Cms\Form\Nodes\Field as FormField;
+use CraftCms\Cms\Ui\Contracts\Control;
+use CraftCms\Cms\Ui\Controls\Choice;
+use CraftCms\Cms\Ui\Controls\Lightswitch;
+use CraftCms\Cms\Ui\Controls\Number;
+use CraftCms\Cms\Ui\Ui;
+use CraftCms\Cms\Ui\UiContext;
+use CraftCms\Cms\Ui\Nodes\Field as FormField;
 use CraftCms\Cms\Gql\Data\GqlSchema;
 use CraftCms\Cms\Shared\Enums\Color;
-use CraftCms\Cms\Support\Facades\HtmlStack;
-use CraftCms\Cms\View\HtmlFragment;
 use CraftCms\Cms\Support\Facades\I18N;
 use CraftCms\Cms\Site\Sites;
 use CraftCms\Cms\Support\Html;
-use CraftCms\Cms\Support\Str;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\User\Elements\User;
 use GraphQL\Type\Definition\Type;
@@ -41,16 +38,14 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Internetztube\ElementRelations\ElementRelations;
-use Internetztube\ElementRelations\Elements\Conditions\UsesElementConditionRule;
 use Internetztube\ElementRelations\Elements\Queries\UsageQuery;
 use Internetztube\ElementRelations\Elements\Usage;
-use Internetztube\ElementRelations\Form\HtmlControl;
 use Internetztube\ElementRelations\Gql\Types\Relations as RelationsType;
 use Internetztube\ElementRelations\Models\CacheRecord;
 use Internetztube\ElementRelations\Models\RelationsModel;
 use Internetztube\ElementRelations\Services\ReplaceService;
 use Internetztube\ElementRelations\Support\ElementSummary;
-use Internetztube\ElementRelations\Support\Sql;
+use Internetztube\ElementRelations\Ui\UsagesControl;
 use Override;
 
 use function CraftCms\Cms\t;
@@ -61,14 +56,6 @@ use function CraftCms\Cms\t;
  */
 class ElementRelationsField extends Field implements PreviewableFieldInterface, SortableFieldInterface
 {
-    /**
-     * Dropdowns (element types; with counts) for the toolbar of the index being rendered right now; picked up by the
-     * `cp.elements.toolbar` hook (see ElementRelations::boot()), resources/views/_field/filter-menu.twig. Craft offers
-     * no other way to add toolbar items.
-     * @var list<array{param: string, label: string, allLabel: string, options: array<string|int, array{label: string, count: int}>, total: int}>
-     */
-    public static array $toolbarMenus = [];
-
     public const VIEW_MODE_TABLE = 'table';
     public const VIEW_MODE_CARDS = 'cards';
 
@@ -117,9 +104,9 @@ class ElementRelationsField extends Field implements PreviewableFieldInterface, 
 
     /** The same settings Craft's relational fields offer for their element index. */
     #[Override]
-    public function settingsForm(FormContext $context = new FormContext()): ?Form
+    public function settingsUi(UiContext $context = new UiContext()): ?Ui
     {
-        return Form::make([
+        return Ui::make([
             FormField::make(t('View Mode'), Choice::make('viewMode')->options([
                 ['label' => t('Table'), 'value' => self::VIEW_MODE_TABLE],
                 ['label' => t('Cards'), 'value' => self::VIEW_MODE_CARDS],
@@ -319,32 +306,40 @@ class ElementRelationsField extends Field implements PreviewableFieldInterface, 
     }
 
     /**
-     * The field: Craft's own element index over the virtual Usage type, i.e. one list of everything that uses the
-     * element in this site (its version here; the relating elements may be in any site), across all element types,
-     * with Craft's search, sorting, status/drafts menu and pagination. Below it: non-element usages (plugin settings)
-     * as Craft chips, and the other sites whose versions of the element are used.
+     * The field: Craft's own embedded element index over the virtual Usage type, i.e. one list of everything that uses
+     * the element in this site (its version here; the relating elements may be in any site), across all element types,
+     * with Craft's search, sorting, filters, status menu and pagination. Below it: non-element usages (plugin settings)
+     * as Craft chips, and the other sites whose versions of the element are used. Drawn by the plugin's control
+     * (Ui\UsagesControl, resources/js/cp.js).
      */
     #[Override]
-    public function formControl(FieldContext $context): Control
+    public function uiControl(FieldContext $context): Control
     {
-        $html = HtmlStack::capture(function () use ($context): string {
-            ElementRelations::registerClassicUi();
-            return $this->inputHtmlFor($context->value, $context->element);
-        });
-        // the field has no value: ticking a usage or typing in the list's search must not reach Craft's form, which
-        // takes every input/change event in a field for an edit and saves a provisional draft
-        $wrapped = '<div data-element-relations-input oninput="event.stopPropagation()" onchange="event.stopPropagation()">' . $html->html . '</div>';
-        return HtmlControl::make($context->path)->fragment(new HtmlFragment($wrapped, $html->headHtml, $html->bodyHtml))->mode($context->mode);
+        return UsagesControl::make($context->path)->usages($this->usages($context->value, $context->element))->mode($context->mode);
     }
 
-    /** The field's HTML for an element (see formControl()). */
+    /** The field without the list, as HTML: what a screen not drawn with Vue shows, and what the tests read. */
     public function inputHtmlFor(mixed $value, ?ElementInterface $element): string
     {
+        $usages = $this->usages($value, $element);
+        return $usages['fallbackHtml'] . $usages['html'];
+    }
+
+    /**
+     * What the field shows for an element: the usage list (an embedded index definition, as its token), the type
+     * dropdown's options (each the same list narrowed to one type) and the HTML around the list.
+     * @return array{html: string, fallbackHtml: string, index: array{token: string, elementType: string, storageKey: string}|null, menus: list<array{param: string, label: string, options: list<array{value: string, label: string, count: int, token: string}>}>, fromId: int|null, siteId: int|null}
+     */
+    public function usages(mixed $value, ?ElementInterface $element): array
+    {
+        $none = ['html' => '', 'fallbackHtml' => '', 'index' => null, 'menus' => [], 'fromId' => null, 'siteId' => null];
+        // an element that read its fields before it had an id (a draft just created) holds no value yet
+        $value ??= $this->normalizeValue(null, $element);
         if (!$element || !$value instanceof RelationsModel) {
-            return $this->hintHtml(t('field-hint-not-saved', category: 'element-relations'));
+            return ['html' => $this->hintHtml(t('field-hint-not-saved', category: 'element-relations'))] + $none;
         }
         if ($element->getIsUnpublishedDraft()) {
-            return $this->hintHtml(t('field-hint-draft', category: 'element-relations'));
+            return ['html' => $this->hintHtml(t('field-hint-draft', category: 'element-relations'))] + $none;
         }
 
         $value = $value->forTargetSite();
@@ -353,40 +348,20 @@ class ElementRelationsField extends Field implements PreviewableFieldInterface, 
         $hasElements = $value->getCountFast([]) > 0;
         $otherSites = $this->otherSitesHtml($value, $element, $hasElements || $globalUsages);
         if (!$hasElements && !$globalUsages) {
-            return $otherSites ?: $this->unusedLabelHtml();
+            return ['html' => $otherSites ?: $this->unusedLabelHtml()] + $none;
         }
 
         $html = '';
+        $index = null;
+        $menus = [];
+        $fallback = '';
         if ($hasElements) {
-            self::$toolbarMenus = self::toolbarMenus($value);
-            Usage::$listedTypes = $value->getElementTypes(); // the View menu offers these types' columns
-            $indexId = 'element-relations-' . Str::random(8);
-            $html .= app(ElementIndexHtml::class)->html(Usage::class, [
-                'context' => 'embedded-index',
-                'id' => $indexId,
-                'sources' => false,
-                'showStatusMenu' => $this->showStatusMenu,
-                // Craft's index is per site (its JS always sends a siteId); the relating elements can be in any site
-                // (a cross-site relation), so no site menu and `allSites` on the query (see UsageQuery), narrowed to
-                // the element in this site by `usesElementSite`.
-                'showSiteMenu' => false,
-                'defaultViewMode' => $this->viewMode,
-                'jsSettings' => [
-                    'criteria' => ['usesElement' => $value->getElementId(), 'usesElementSite' => $value->getSiteId(), 'allSites' => true],
-                    // the same target as the index's base condition: Craft sends it with every request of the index,
-                    // the filter HUD's too, so the filter offers the rules of the types in this list
-                    'condition' => self::listCondition($value->getElementId(), $value->getSiteId())->getConfig(),
-                    // not `static`: that also drops the actions ("Replace…") and their checkboxes
-                    'inlineEditable' => false,
-                    'canHaveDrafts' => true, // the status menu's "Drafts" option only takes effect with this
-                    'batchSize' => $this->pageSize ?? 20,
-                    'storageKey' => 'elementRelations',
-                ],
-            ]);
-            self::$toolbarMenus = [];
-            Usage::$listedTypes = null;
-            self::bindSearch($indexId);
-            if ($viewer = ElementRelations::restrictedViewer()) {
+            $index = ['token' => $this->usageIndex($value)->token(), 'elementType' => Usage::class, 'storageKey' => 'elementRelations'];
+            $viewer = ElementRelations::restrictedViewer();
+            $total = $viewer ? self::usageQuery($value, $viewer)->count() : $value->getCountFast([]);
+            $menus = $this->menus($value, $total);
+            $fallback = Html::tag('p', Html::encode(t('preview-total', ['count' => I18N::getFormatter()->asInteger($total)], 'element-relations')), ['data-element-relations-total' => $total]);
+            if ($viewer) {
                 // so nobody takes the element for unused when the usages are only hidden from them
                 $hidden = UsageQuery::hiddenCount([$value->getElementId()], $viewer, targetSiteId: $value->getSiteId());
                 if ($hidden) {
@@ -398,40 +373,30 @@ class ElementRelationsField extends Field implements PreviewableFieldInterface, 
             }
         }
         if ($globalUsages) {
-            $html .= Html::tag('h3', Html::encode(t('field-headline-global', category: 'element-relations')), ['class' => 'element-relations-heading', 'style' => 'margin-top: var(--m);'])
+            $html .= Html::tag('h3', Html::encode(t('field-headline-global', category: 'element-relations')), ['class' => 'element-relations-heading', 'style' => 'margin-top: 1rem;'])
                 . ElementSummary::globalUsagesHtml($globalUsages);
         }
         $html .= $otherSites;
-        // the element the list belongs to, for the "Replace…" action on its ticked usages (Elements\Actions\ReplaceUsages)
-        return Html::tag('div', $html, ['class' => 'element-relations', 'data' => [
-            'element-relations-from' => $value->getElementId(),
-            'element-relations-site' => $element->siteId,
-        ]]);
+        // the element the list belongs to, for the "Replace…" action on its ticked usages
+        return ['html' => $html, 'fallbackHtml' => $fallback, 'index' => $index, 'menus' => $menus, 'fromId' => $value->getElementId(), 'siteId' => (int)$element->siteId];
     }
 
     /**
-     * Craft 6's toolbar wraps the search input in `<craft-input>`, where the classic index (`children("input:first")`)
-     * does not find it: typing searched nothing. Binds it the way the index does.
+     * The usage list of an element as Craft's embedded index. Craft's index is per site; the relating elements can be
+     * in any site (a cross-site relation), so `allSites` on the query (see UsageQuery), narrowed to the element in this
+     * site by `usesElementSite`; the one `siteId` leaves the index without a site menu. Without the permission to replace, the list has no actions (read-only).
+     * @param array<string, mixed> $criteria narrows the list (the type dropdown)
      */
-    private static function bindSearch(string $indexId): void
+    public function usageIndex(RelationsModel $value, array $criteria = []): EmbeddedElementIndex
     {
-        HtmlStack::js(<<<'JS'
-            window.ElementRelationsSearch = window.ElementRelationsSearch || function (id, tries = 0) {
-                const index = $('#' + id).closest('.element-index').add($('#' + id).find('.element-index')).first().data('elementIndex');
-                if (!index) { return tries < 40 && setTimeout(() => ElementRelationsSearch(id, tries + 1), 50); }
-                if (index.$search.length) { return; } // Craft found it
-                index.$search = index.$searchContainer.find('input').first();
-                index.addListener(index.$search, 'input', () => {
-                    if (!index.searching && index.$search.val()) { index.startSearching(); } else if (index.searching && !index.$search.val()) { index.stopSearching(); }
-                    clearTimeout(index.searchTimeout);
-                    index.searchTimeout = setTimeout(index.updateElementsIfSearchTextChanged.bind(index), 500);
-                });
-                index.addListener(index.$search, 'keypress', (event) => {
-                    if (event.keyCode === Garnish.RETURN_KEY) { event.preventDefault(); clearTimeout(index.searchTimeout); index.updateElementsIfSearchTextChanged(); }
-                });
-            };
-            JS, key: 'element-relations-search');
-        HtmlStack::js('ElementRelationsSearch(' . json_encode($indexId) . ');');
+        $index = EmbeddedElementIndex::make(Usage::class)
+            ->criteria(['usesElement' => $value->getElementId(), 'usesElementSite' => $value->getSiteId(), 'allSites' => true, 'siteId' => $value->getSiteId()]
+                + $criteria
+                + ($this->showStatusMenu ? [] : ['status' => null])) // criteria with a status: no status menu
+            ->storageKey('elementRelations')
+            ->defaultViewMode($this->viewMode)
+            ->pageSize($this->pageSize ?? 20);
+        return ElementRelations::canReplace() ? $index : $index->readOnly();
     }
 
     /** HTML id of the field layout tab containing this field, so links can deep-link to it. */
@@ -467,38 +432,28 @@ class ElementRelationsField extends Field implements PreviewableFieldInterface, 
     }
 
     /**
-     * The type dropdown of the field's index, only when the list has more than one type; the counts are what this
-     * user's list shows (UsageQuery restricts by view permissions).
-     * @return list<array{param: string, label: string, allLabel: string, options: array<string|int, array{label: string, count: int}>, total: int}>
+     * The type dropdown above the list, only when the list has more than one type; the counts are what this user's
+     * list shows (UsageQuery restricts by view permissions). Each option is the list narrowed to that type.
+     * @return list<array{param: string, label: string, options: list<array{value: string, label: string, count: int, token: string}>}>
      */
-    private static function toolbarMenus(RelationsModel $value): array
+    private function menus(RelationsModel $value, int $total): array
     {
         $viewer = ElementRelations::restrictedViewer();
         $types = $value->getCountsByType();
         if ($viewer) {
             $types = array_filter(array_map(fn(string $type): int => self::usageQuery($value, $viewer)->elementTypes($type)->count(), array_combine(array_keys($types), array_keys($types))));
         }
-        // "All …": the list's elements, each once
-        $total = $viewer ? self::usageQuery($value, $viewer)->count() : $value->getCountFast([]);
-        $menus = [];
-        if (count($types) > 1) {
-            $options = [];
-            foreach ($types as $type => $count) {
-                // some plugin element types don't define a plural name and inherit "Elements"
-                $label = $type::pluralDisplayName();
-                $options[$type] = ['label' => $label === t('Elements') ? $type::displayName() : $label, 'count' => $count];
-            }
-            $menus[] = ['param' => 'elementTypes', 'label' => t('field-column-type', category: 'element-relations'), 'allLabel' => t('field-all-types', category: 'element-relations'), 'options' => $options, 'total' => $total];
+        if (count($types) < 2) {
+            return [];
         }
-        return $menus;
-    }
-
-    /** The list's base condition: "uses element X in site S" (see UsesElementConditionRule). */
-    private static function listCondition(int $elementId, int $siteId): \CraftCms\Cms\Element\Conditions\Contracts\ElementConditionInterface
-    {
-        $condition = Usage::createCondition();
-        $condition->addConditionRule(new UsesElementConditionRule(['elementId' => $elementId, 'siteId' => $siteId]));
-        return $condition;
+        // "All …": the list's elements, each once
+        $options = [['value' => '', 'label' => t('field-all-types', category: 'element-relations'), 'count' => $total, 'token' => $this->usageIndex($value)->token()]];
+        foreach ($types as $type => $count) {
+            // some plugin element types don't define a plural name and inherit "Elements"
+            $label = $type::pluralDisplayName();
+            $options[] = ['value' => $type, 'label' => $label === t('Elements') ? $type::displayName() : $label, 'count' => $count, 'token' => $this->usageIndex($value, ['elementTypes' => $type])->token()];
+        }
+        return [['param' => 'elementTypes', 'label' => t('field-column-type', category: 'element-relations'), 'options' => $options]];
     }
 
     /**
@@ -542,9 +497,9 @@ class ElementRelationsField extends Field implements PreviewableFieldInterface, 
         $chips = Html::tag('div', implode('', $items), ['class' => 'flex flex-wrap gap-xs', 'data-element-relations-other-sites' => true]);
         if (!$usedHere) {
             // in place of the red "Unused" label: the same kind of label, then the sites
-            return self::otherSitesLabel() . Html::tag('div', $chips, ['style' => 'margin-top: var(--s);']);
+            return self::otherSitesLabel() . Html::tag('div', $chips, ['style' => 'margin-top: .5rem;']);
         }
-        return Html::tag('h3', Html::encode(t('field-headline-other-sites', category: 'element-relations')), ['class' => 'element-relations-heading', 'style' => 'margin-top: var(--m);']) . $chips;
+        return Html::tag('h3', Html::encode(t('field-headline-other-sites', category: 'element-relations')), ['class' => 'element-relations-heading', 'style' => 'margin-top: 1rem;']) . $chips;
     }
 
     private static function otherSitesLabel(): string
@@ -565,7 +520,7 @@ class ElementRelationsField extends Field implements PreviewableFieldInterface, 
         $link = Html::a(Html::encode(t('upsell-link', category: 'element-relations')), ElementRelations::upgradeUrl());
         return Html::tag('p', $icon . Html::tag('span', Html::encode(t($key, category: 'element-relations')) . ' ' . $link), [
             'class' => 'light smalltext flex gap-xs',
-            'style' => 'margin-top: var(--s); flex-wrap: nowrap;',
+            'style' => 'margin-top: .5rem; flex-wrap: nowrap;',
             'data-element-relations-upsell' => true,
         ]);
     }

@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatic global settings',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Rebuilds the relations cache of every element, in queue jobs. Use it after manual database changes.',
     'utility-form-rebuild-cache-button-label' => 'Rebuild the cache',
     'utility-form-rebuild-cache-success-notice' => 'The rebuild is queued.',

@@ -90,11 +90,13 @@ return function (array $ctx): void {
 
     // viewing the target as a draft shows the canonical's relations
     $targetDraft = Drafts::createDraft($target, $adminId, 'Target draft');
+    // loaded like its edit page loads it (the object createDraft() returns read its fields before it had an id)
+    $targetDraft = Entry::find()->draftId($targetDraft->draftId)->status(null)->one() ?? throw new RuntimeException('target draft');
     $value = $targetDraft->getFieldValue('relations');
     check($value instanceof RelationsModel && $value->getElementId() === (int)$target->id && $value->getCount([]) >= 1, 'a draft of the target shows the relations of its canonical element');
     $field = Fields::getFieldByHandle('relations');
     assert($field instanceof ElementRelationsField);
-    check(str_contains(withWebRequest(fn() => HtmlStack::capture(fn(): string => $field->inputHtmlFor($value, $targetDraft)))->html, 'element-index'), 'field on a draft renders the index (bound to the canonical element)');
+    check((listOf(usagesOf($field, $value, $targetDraft))['source']['criteria']['usesElement'] ?? null) === (int)$target->id, 'field on a draft renders the index (bound to the canonical element)');
     check(str_contains(withWebRequest(fn() => $field->inputHtmlFor($new->getFieldValue('relations'), $new)), 'Drafts cannot be used'), 'field on an unpublished draft shows the draft hint');
 
     // Matrix block added in a draft, then applied

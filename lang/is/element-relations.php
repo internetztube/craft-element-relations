@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Altækar stillingar SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Endurbyggir tengslaskyndiminni allra frumefna, í biðraðarverkum. Notaðu það eftir handvirkar breytingar á gagnagrunninum.',
     'utility-form-rebuild-cache-button-label' => 'Endurbyggja skyndiminnið',
     'utility-form-rebuild-cache-success-notice' => 'Endurbyggingin er komin í biðröð.',

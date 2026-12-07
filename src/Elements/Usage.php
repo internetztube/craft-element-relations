@@ -9,15 +9,15 @@ use CraftCms\Cms\Database\Expressions\FixedOrderExpression;
 use CraftCms\Cms\Edition;
 use CraftCms\Cms\Element\Conditions\Contracts\ElementConditionInterface;
 use CraftCms\Cms\Element\Contracts\ElementInterface;
+use CraftCms\Cms\Element\Actions\ClientAction;
 use CraftCms\Cms\Element\Element;
+use CraftCms\Cms\Element\EmbeddedElementIndex;
 use CraftCms\Cms\Entry\Elements\Entry;
 use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\User\Elements\User;
 use Illuminate\Support\Facades\DB;
 use Internetztube\ElementRelations\ElementRelations;
-use Internetztube\ElementRelations\Elements\Actions\ReplaceUsages;
 use Internetztube\ElementRelations\Elements\Conditions\UsageCondition;
-use Internetztube\ElementRelations\Elements\Conditions\UsesElementConditionRule;
 use Internetztube\ElementRelations\Elements\Queries\UsageQuery;
 use Internetztube\ElementRelations\Models\RelationsModel;
 use Internetztube\ElementRelations\Services\ExtractorService;
@@ -136,14 +136,19 @@ abstract class Usage extends Element
     }
 
     /**
-     * "Replace…" for the ticked usages; with an action, Craft's index shows its checkboxes and action bar. Nothing
-     * else: Craft's defaults (Edit, Duplicate, Delete) would act on the relating elements themselves.
-     * @return list<class-string<ReplaceUsages>>
+     * "Replace…" for the ticked usages, performed in the browser (the wizard, resources/js/cp.js); with an action,
+     * Craft's index shows its checkboxes and action bar. Nothing else: Craft's defaults (Edit, Duplicate, Delete) would
+     * act on the relating elements themselves.
+     * @return list<ClientAction>
      */
     #[Override]
     public static function actions(string $source): array
     {
-        return ElementRelations::canReplace() ? [ReplaceUsages::class] : [];
+        return ElementRelations::canReplace() ? [new ClientAction(
+            key: ElementRelations::EVENT_REPLACE_USAGES,
+            label: t('replace-button', category: 'element-relations'),
+            event: ElementRelations::EVENT_REPLACE_USAGES,
+        )] : [];
     }
 
     /** @return list<array{key: string, label: string}> */
@@ -152,13 +157,6 @@ abstract class Usage extends Element
     {
         return [['key' => '*', 'label' => t('All elements')]];
     }
-
-    /**
-     * Element types of the list being rendered, set by whoever renders one (the field, the delete dialog) before
-     * Craft reads the table attributes; null = work them out from the request (see listedTypes()).
-     * @var list<class-string<ElementInterface>>|null
-     */
-    public static ?array $listedTypes = null;
 
     /**
      * The plugin's columns, then every column of the element types the list contains (Section and Entry Type when
@@ -194,8 +192,15 @@ abstract class Usage extends Element
     }
 
     /**
-     * Element types of the list: as set by its renderer ($listedTypes), else those using the element(s) of the request's
-     * `usesElement` criteria (the index's requests), else every type a list can contain.
+     * Element types of the list, set by whoever needs them outside a request of the list itself (the wizard, the
+     * delete dialog); null = work them out from the request (see listedTypes()).
+     * @var list<class-string<ElementInterface>>|null
+     */
+    public static ?array $listedTypes = null;
+
+    /**
+     * Element types of the list: as set in $listedTypes, else those using the element(s) of the request's embedded index (every request of the
+     * field's list and of its filters carries the index's token), else every type a list can contain.
      * @return list<class-string<ElementInterface>>
      */
     public static function listedTypes(): array
@@ -204,12 +209,9 @@ abstract class Usage extends Element
             // registered types only: STOCK_TYPES names the Yii2 adapter's, which may be missing
             return array_values(array_intersect(self::$listedTypes, ElementRelations::elementTypes()));
         }
-        // the list's base condition (every request of the index, the filter HUD's too), or its criteria
-        $request = request();
-        $ids = UsesElementConditionRule::idsIn($request->input('condition'));
-        $criteria = $request->input('criteria');
-        $targets = is_array($criteria) ? (array)($criteria['usesElement'] ?? []) : [];
-        $ids = $ids ?: array_values(array_filter(array_map(fn(mixed $id): int => is_numeric($id) ? (int)$id : 0, $targets)));
+        $token = request()->input('embeddedIndexToken');
+        $targets = is_string($token) ? (array)(EmbeddedElementIndex::fromToken($token)?->getCriteria()['usesElement'] ?? []) : [];
+        $ids = array_values(array_filter(array_map(fn(mixed $id): int => is_numeric($id) ? (int)$id : 0, $targets)));
         if ($ids) {
             return self::typesUsing($ids);
         }

@@ -28,8 +28,6 @@ use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Internetztube\ElementRelations\ElementRelations;
-use Internetztube\ElementRelations\Elements\Actions\ReplaceRelations;
-use Internetztube\ElementRelations\Elements\Actions\ReplaceUsages;
 use Internetztube\ElementRelations\Elements\Conditions\UsedConditionRule;
 use Internetztube\ElementRelations\Elements\Usage;
 use Internetztube\ElementRelations\Events\FieldExtractorsResolving;
@@ -86,15 +84,14 @@ return function (array $ctx): void {
         (new ReflectionProperty(Element::class, 'sources'))->setValue(null, []);
         return array_column(array_filter(Asset::sources('index'), fn($s) => isset($s['key'])), 'key');
     };
-    $actionTypes = fn(array $actions): array => array_map(fn($a) => is_array($a) ? ($a['type'] ?? '') : (is_object($a) ? $a::class : $a), $actions);
 
     Plugins::switchEdition('element-relations', 'lite');
     $offersUsedRule = fn(): bool => in_array(UsedConditionRule::class, array_map(fn($rule) => $rule::class, Asset::createCondition()->getSelectableConditionRules()), true);
-    check(!$offersUsedRule() && !in_array(ReplaceRelations::class, $actionTypes(Asset::actions('*')), true) && !Usage::actions('*'), 'Lite: no “Used anywhere” filter, no Replace actions');
+    check(!$offersUsedRule() && !hasClientAction(Asset::actions('*'), ElementRelations::EVENT_REPLACE_EVERYWHERE) && !Usage::actions('*'), 'Lite: no “Used anywhere” filter, no Replace actions');
     Plugins::switchEdition('element-relations', 'pro');
     check($offersUsedRule(), 'Pro: the asset filter offers “Used anywhere”');
     check(!in_array('elementRelations:unused', $sourceKeys(), true), 'no extra “Unused” source: the filter works on top of every source');
-    check(in_array(ReplaceRelations::class, $actionTypes(Asset::actions('*')), true), 'Pro: asset index has the Replace action');
+    check(hasClientAction(withWebRequest(fn(): array => Asset::actions('*')), ElementRelations::EVENT_REPLACE_EVERYWHERE), 'Pro: asset index has the Replace action');
 
     // unused: the test asset is used (fields, the admin's photo), a fresh asset is not; one used only by plugin
     // settings is used
@@ -224,14 +221,16 @@ return function (array $ctx): void {
     check($subset['replaced'] === 1 && in_array('Page via replace', relatingTitles($c), true) && in_array('Page via replace (other)', relatingTitles($target), true), 'replace() limited to selected sources touches only those');
     $field = Fields::getFieldByHandle('relations');
     assert($field instanceof ElementRelationsField);
-    $input = withWebRequest(fn(): string => $field->inputHtmlFor($c->getFieldValue('relations'), $c));
-    check(str_contains($input, 'data-element-relations-from="' . $c->id . '"'), 'Pro: the field tells the index which element its "Replace…" action replaces');
-    check(in_array(ReplaceUsages::class, Usage::actions('*'), true), 'Pro: the usage list offers "Replace…" for the ticked usages (an element action, so Craft shows checkboxes)');
+    $usages = usagesOf($field, $c->getFieldValue('relations'), $c);
+    $list = listOf($usages) ?? [];
+    check($usages['fromId'] === (int)$c->id && ($list['source']['criteria']['usesElement'] ?? null) === (int)$c->id, 'Pro: the list\'s token says which element its "Replace…" action replaces');
+    check(hasClientAction(withWebRequest(fn(): array => Usage::actions('*')), ElementRelations::EVENT_REPLACE_USAGES) && array_column($list['actions'] ?? [], 'key') === [ElementRelations::EVENT_REPLACE_USAGES] && !($list['readOnly'] ?? true), 'Pro: the usage list offers "Replace…" for the ticked usages (an element action, so Craft shows checkboxes), and nothing else');
     $replaceJs = withWebRequest(fn() => HtmlStack::capture(function (): string {
-        ReplaceRelations::registerReplaceJs();
+        ElementRelations::registerCpScript();
         return '';
-    }))->bodyHtml;
-    check(str_contains($replaceJs, json_encode('Replacing in the background…')) && str_contains($replaceJs, '"Undo"') && !str_contains($replaceJs, "Craft.t('element-relations'"), 'the replace notices carry their texts translated (Craft 6’s Craft.t() would show the keys)');
+    }));
+    $replaceJs = $replaceJs->headHtml . $replaceJs->bodyHtml;
+    check(str_contains($replaceJs, 'Replacing in the background…') && str_contains($replaceJs, '"Undo"') && str_contains($replaceJs, 'element-relations/script'), 'every control panel page gets the plugin\'s script and its texts, translated');
 
     $result = ReplaceService::replace($c, $target);
     check($result['replaced'] === 1 && !$result['skipped'], 'replace() everywhere: exactly the remaining source was rewritten, nothing skipped (' . json_encode($result) . ')');

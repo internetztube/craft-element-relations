@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Internetztube\ElementRelations;
 
-use CraftCms\Cms\Form\Controls\Lightswitch;
-use CraftCms\Cms\Form\Controls\Number;
-use CraftCms\Cms\Form\Enums\ControlMode;
-use CraftCms\Cms\Form\Form;
-use CraftCms\Cms\Form\Nodes\Callout;
-use CraftCms\Cms\Form\Nodes\Field;
+use CraftCms\Cms\Ui\Controls\Lightswitch;
+use CraftCms\Cms\Ui\Controls\Number;
+use CraftCms\Cms\Ui\Enums\ControlMode;
+use CraftCms\Cms\Ui\Ui;
+use CraftCms\Cms\Ui\Nodes\Callout;
+use CraftCms\Cms\Ui\Nodes\Field;
 
 use function CraftCms\Cms\t;
 
@@ -19,11 +19,11 @@ use function CraftCms\Cms\t;
  */
 final class SettingsForm
 {
-    public static function make(Settings $settings): Form
+    public static function make(Settings $settings): Ui
     {
         $overrides = config('craft.element-relations', []);
         $overrides = is_array($overrides) ? $overrides : [];
-        $field = function (string $name, string $label, string $instructions, \CraftCms\Cms\Form\Contracts\Control $control) use ($overrides): Field {
+        $field = function (string $name, string $label, string $instructions, \CraftCms\Cms\Ui\Contracts\Control $control) use ($overrides): Field {
             $node = Field::make(t($label, category: 'element-relations'), $control)->instructions(t($instructions, category: 'element-relations'));
             if (array_key_exists($name, $overrides)) {
                 $control->mode(ControlMode::Disabled);
@@ -32,7 +32,7 @@ final class SettingsForm
             return $node;
         };
 
-        $form = Form::make([
+        $form = Ui::make([
             $field('bulkRefreshBatchSize', 'settings-batch-size-label', 'settings-batch-size-instructions', Number::make('bulkRefreshBatchSize')->min(1)->value($settings->bulkRefreshBatchSize)),
         ]);
         // behind the editions flag only: what the other edition adds, and where to get it (admins only)

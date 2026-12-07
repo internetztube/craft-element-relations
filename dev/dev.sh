@@ -108,9 +108,16 @@ queue() { (cd "$PROJECT_DIR" && "${PHP[@]}" artisan queue:work --stop-when-empty
 # control panel does not report pending changes
 syncpc() { (cd "$PROJECT_DIR" && php artisan craft:project-config:write >/dev/null 2>&1) || true; }
 smoke() { seed && "${PHP[@]}" "$PLUGIN_DIR/dev/smoke.php" "$PROJECT_DIR"; local rc=$?; syncpc; return $rc; }
-e2e()   { serve && php "$PLUGIN_DIR/dev/e2e.php" "$PROJECT_DIR" "http://localhost:$PORT"; local rc=$?; stop; syncpc; return $rc; }
+e2e()   { serve && "${PHP[@]}" "$PLUGIN_DIR/dev/e2e.php" "$PROJECT_DIR" "http://localhost:$PORT"; local rc=$?; stop; syncpc; return $rc; }
 # the control panel in a real browser (headless Chrome), dev/ui.mts: what a person sees and does
-ui()    { serve && queue && node "$PLUGIN_DIR/dev/ui.mts" "$PROJECT_DIR" "http://localhost:$PORT"; local rc=$?; stop; syncpc; return $rc; }
+# (a queue worker beside it: replacements run as queue jobs, see screenshots)
+ui() {
+  CRAFT_RUN_QUEUE_AUTOMATICALLY=false serve && queue || return
+  (cd "$PROJECT_DIR" && exec "${PHP[@]}" artisan queue:work --sleep=1 --quiet) & local worker=$!
+  local rc=0
+  node "$PLUGIN_DIR/dev/ui.mts" "$PROJECT_DIR" "http://localhost:$PORT" || rc=$?
+  kill "$worker"; stop; syncpc; return $rc
+}
 # documentation screenshots of the demo site into docs/screenshots (queue first: pending image transforms show a job
 # indicator in the control panel). A queue worker runs the jobs, not the control panel: Craft 6's queue/run works
 # after its response, which PHP's built-in server sends only then, and Craft's JS queues later requests behind it
@@ -138,10 +145,7 @@ serve() {
 }
 
 # ci logs to storage/ci.log; dev/tests-md.php turns the "ok" lines into dev/TESTS.md, the list of what is tested
-# a suite still waiting in dev/port/ (being ported from Craft 5) is skipped, with a note in the log
-unported() { local missing=""; [ -f "$PLUGIN_DIR/dev/e2e.php" ] || missing="$missing e2e"; [ -f "$PLUGIN_DIR/dev/ui.mts" ] || missing="$missing ui"; echo "$missing"; }
-suite() { if [ -f "$PLUGIN_DIR/dev/$2" ]; then "$1"; else echo "Skipped $1: dev/$2 is not ported to Craft 6 yet"; fi; }
-ci() { scaffold; install; { smoke && suite e2e e2e.php && suite ui ui.mts; } 2>&1 | tee "$PROJECT_DIR/storage/ci.log"; local rc=${PIPESTATUS[0]}; php "$PLUGIN_DIR/dev/tests-md.php" "$PROJECT_DIR/storage/ci.log" > "$PLUGIN_DIR/dev/TESTS.md"; return $rc; }
+ci() { scaffold; install; { smoke && e2e && ui; } 2>&1 | tee "$PROJECT_DIR/storage/ci.log"; local rc=${PIPESTATUS[0]}; php "$PLUGIN_DIR/dev/tests-md.php" "$PROJECT_DIR/storage/ci.log" > "$PLUGIN_DIR/dev/TESTS.md"; return $rc; }
 # the dev scripts are TypeScript, run by Node 24 as they are (type stripping); this checks their types
 typecheck() { (cd "$PLUGIN_DIR/dev" && { [ -x node_modules/.bin/tsc ] || npm install --no-package-lock --no-audit --no-fund; } && node_modules/.bin/tsc -p .); }
 coverage() {
@@ -149,8 +153,6 @@ coverage() {
   rm -rf "${PROJECT_DIR:?}/storage/coverage"
   local rc=0
   ci || rc=$? # set -e: report the coverage of a failing run too
-  # the bar needs every suite; while one is still being ported, the coverage is only reported
-  if [ -n "$(unported)" ]; then echo "Coverage not enforced: not ported yet:$(unported)"; export COVERAGE_MIN=0; fi
   php "$PLUGIN_DIR/dev/coverage-report.php" "$PROJECT_DIR" && return $rc
 }
 

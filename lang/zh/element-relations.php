@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatic 全局设置',
     'seomatic-content' => 'SEOmatic：{name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => '通过队列作业重建所有元素的关联缓存。手动修改数据库后使用。',
     'utility-form-rebuild-cache-button-label' => '重建缓存',
     'utility-form-rebuild-cache-success-notice' => '重建已加入队列。',

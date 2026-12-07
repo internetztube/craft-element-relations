@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Globale SEOmatic-Einstellungen',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Baut den Relationen-Cache aller Elemente neu auf, in Queue-Aufgaben. Nützlich nach manuellen Änderungen an der Datenbank.',
     'utility-form-rebuild-cache-button-label' => 'Cache neu aufbauen',
     'utility-form-rebuild-cache-success-notice' => 'Der Neuaufbau steht in der Queue.',

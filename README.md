@@ -33,7 +33,7 @@ On every push, on PHP 8.5, on MySQL 8 and PostgreSQL 14, with and without Craft'
 
 ## Requirements
 
-Craft CMS 6 and PHP 8.5, from version 5.0 (in alpha). For Craft 5, use the 4.x releases. For Craft 4, use the 3.1.x releases. Coming from 4.x: see [UPGRADE.md](UPGRADE.md).
+Craft CMS 6 and PHP 8.5, from version 5.0 (in alpha, for Craft 6.0.0-beta.3 or later). For Craft 5, use the 4.x releases. For Craft 4, use the 3.1.x releases. Coming from 4.x: see [UPGRADE.md](UPGRADE.md).
 
 ## Installation
 
@@ -154,7 +154,7 @@ Craft's own queries take a `usesElement` argument. So any query with any of Craf
 In detail:
 
 - **Unused:** a “Used anywhere” rule in Craft's index filter. It works on any source, with Craft's bulk actions, and in custom sources (make a custom source with it for a fixed “Unused” entry in the sidebar). In code: the `unused()` query param. Plugin settings (SEOmatic) count as a usage.
-- **Replace:** tick usages in the field's list and choose “Replace…”, or choose “Replace everywhere…” in an element index. A slideout opens: pick the replacement, untick usages or take all in the filtered list (across pages), and read a summary before anything changes. Plugin settings are listed for a manual change. Only elements the user may save are touched.
+- **Replace:** tick usages in the field's list and choose “Replace…” in its Actions menu, or choose “Replace everywhere…” in an element index. A dialog opens: pick the replacement, untick usages or take all in the filtered list (across pages), and read a summary before anything changes. Plugin settings are listed for a manual change. Only elements the user may save are touched.
 - **Undo and rollback:** the success notice has an Undo button. Utilities → Element Relations lists every replacement with Roll back. Rolling back swaps the link back and keeps later edits. Entries get a revision with a note for each step.
 - **Background:** replacements and rollbacks from the control panel run as queue jobs, in batches, as the user who started them. So saving many or large entries never blocks the page. The notice shows the progress and offers Undo when the job is done. If a job gets lost (a worker stopped), it resumes where it was: by itself while the notice waits, with Resume in the history, or on the command line.
 - **Command line:** `php artisan element-relations:replace` for scripts and migrations, see [Command line](#command-line).

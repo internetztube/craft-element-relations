@@ -10,9 +10,9 @@ use Illuminate\Console\Command;
 /**
  * Replaces element references from the command line, for deploy scripts and content migrations.
  *
- *     php craft element-relations/replace 12 34                     # replace #12 with #34 everywhere
- *     php craft element-relations/replace 12 34 --usages=56,78      # only in these relating elements
- *     php craft element-relations/replace 12 34 --dry-run           # list what would change
+ *     php artisan element-relations:replace 12 34                     # replace #12 with #34 everywhere
+ *     php artisan element-relations:replace 12 34 --usages=56,78      # only in these relating elements
+ *     php artisan element-relations:replace 12 34 --dry-run           # list what would change
  */
 class ReplaceCommand extends Command
 {

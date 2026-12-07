@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Internetztube\ElementRelations\Http\Controllers;
 
+use CraftCms\Cms\Cp\Html\ElementHtml;
 use CraftCms\Cms\Element\Contracts\ElementInterface;
+use CraftCms\Cms\Element\EmbeddedElementIndex;
+use CraftCms\Cms\Http\Requests\ElementIndexRequest;
+use CraftCms\Cms\Http\ViewModels\EmbeddedIndexViewModel;
 use CraftCms\Cms\Http\RespondsWithFlash;
-use CraftCms\Cms\Http\Responses\CpScreenResponse;
 use CraftCms\Cms\Support\Facades\Elements;
 use CraftCms\Cms\Support\Facades\Sites;
 use Illuminate\Http\JsonResponse;
@@ -26,19 +29,13 @@ use function CraftCms\Cms\currentUserElement;
 use function CraftCms\Cms\t;
 
 /**
- * The replace wizard (a slideout, resources/views/_field/wizard.twig) the replace actions open, the replace and
+ * The replace wizard's data (the modal the replace actions open, resources/js/cp.js), the replace and
  * rollback endpoints, and the status their notice polls while the queue job runs. Replacements and rollbacks always
  * run in the queue. Control panel only (routes/actions.php also answers on the site's action path).
  */
 class ReplaceController
 {
     use RespondsWithFlash;
-
-    /**
-     * Index criteria the wizard's "All … in the list" keeps: the field's filters (type, status, drafts, search) and the
-     * filter HUD's condition.
-     */
-    public const LIST_CRITERIA = ['elementTypes', 'inSites', 'status', 'search', 'drafts', 'filterConfig'];
 
     public function __construct(private readonly Request $request)
     {
@@ -49,9 +46,8 @@ class ReplaceController
     public function replace(): Response
     {
         abort_unless(ElementRelations::canReplace(), 403, 'User is not permitted to replace element references.');
-        $siteId = $this->request->integer('siteId');
-        $from = Elements::getElementById($this->request->integer('fromId'), null, $siteId);
-        $toId = $this->ids($this->request->input('toId'))[0] ?? 0; // the wizard's element select posts a list
+        [$from, $siteId] = $this->target();
+        $toId = $this->ids($this->request->input('toId'))[0] ?? 0;
         if (!$toId) {
             return $this->asFailure(t('replace-choose-replacement', category: 'element-relations'));
         }
@@ -64,7 +60,7 @@ class ReplaceController
         $scope = $this->request->input('scope');
         $everywhere = $scope === 'everywhere';
         if ($scope === 'list') {
-            $sourceIds = array_values(array_unique($this->listRows($from, $this->criteria($this->request->input('criteria')))));
+            $sourceIds = array_values(array_unique($this->listRows()));
         }
         if (!$everywhere && !$sourceIds) {
             return $this->asFailure(t('replace-nothing-selected', category: 'element-relations'));
@@ -134,43 +130,72 @@ class ReplaceController
     }
 
     /**
-     * The wizard as a slideout: pick the replacement, check the usages (the ones ticked in the field's list, all in
-     * that list with its filters, or everywhere), review, replace in the background. Craft's index selects within one
-     * page; "all in the list" covers the rest.
+     * What the wizard (resources/js/cp.js, a modal) shows: pick the replacement, check the usages (the ones ticked in
+     * the field's list, all in that list with its filters, or everywhere), review, replace in the background. Craft's
+     * index selects within one page; "all in the list" covers the rest. Every text comes translated, the counts in
+     * them filled in here (the browser has no plural rules); `{to}` and `{count}` of the review are filled in there.
      */
-    public function wizard(): CpScreenResponse
+    public function wizard(): JsonResponse
     {
         abort_unless(ElementRelations::canReplace(), 403, 'User is not permitted to replace element references.');
-        $siteId = $this->request->integer('siteId');
-        $from = Elements::getElementById($this->request->integer('fromId'), null, $siteId);
+        [$from, $siteId] = $this->target();
         $user = currentUserElement();
         abort_if(!$from || !$user || !$from->canView($user), 403, 'Unknown element.');
         /** @var ElementInterface $from */
-        $everywhere = $this->request->query('scope') === 'everywhere';
-        $sourceIds = $everywhere ? null : $this->ids($this->request->query('sourceIds', []));
-        $criteria = $this->criteria($this->request->query('criteria'));
-        $listRows = $sourceIds ? $this->listRows($from, $criteria) : [];
+        $everywhere = $this->request->input('scope') === 'everywhere';
+        $sourceIds = $everywhere ? null : $this->ids($this->request->input('sourceIds', []));
+        $listRows = $sourceIds ? $this->listRows() : [];
         $listIds = array_values(array_unique($listRows));
         $usages = $sourceIds ? $this->wizardUsages($from, $sourceIds) : [];
-        return (new CpScreenResponse())
-            ->title(t('wizard-title', ['element' => (string)$from], 'element-relations'))
-            ->action('element-relations/replace/replace')
-            ->submitButtonLabel(t('wizard-submit', category: 'element-relations'))
-            ->contentTemplate('element-relations/_field/wizard', [
-                'from' => $from,
-                'siteId' => $siteId,
-                'everywhere' => $everywhere,
-                'usages' => $usages,
-                'total' => $everywhere ? (new RelationsModel((int)$from->id, (int)$from->siteId))->getSourceOwnerCount() : count($usages),
-                // every site the elements use it in is replaced (a page in English and German, both); for the whole
-                // list, the list's elements
-                'sites' => $this->wizardSites($from, count($listIds) > count($usages) ? $listIds : $sourceIds),
-                // more in the list than ticked (other pages): offer all of them; preselected when the whole page was ticked
-                'listTotal' => count($listIds) > count($usages) ? count($listIds) : 0,
-                'allTicked' => $this->request->query('allTicked') === '1',
-                'criteria' => $criteria,
-                'revisionHint' => ElementRelationsField::revisionHintFor($from, count($listIds) > count($usages) ? $listIds : $sourceIds),
-            ]);
+        // more in the list than ticked (other pages): offer all of them
+        $listTotal = count($listIds) > count($usages) ? count($listIds) : 0;
+        $total = $everywhere ? (new RelationsModel((int)$from->id, (int)$from->siteId))->getSourceOwnerCount() : count($usages);
+        // every site the elements use it in is replaced (a page in English and German, both); for the whole list, the
+        // list's elements
+        $sites = $this->wizardSites($from, $listTotal ? $listIds : $sourceIds);
+        $chips = app(ElementHtml::class);
+        $text = fn(string $key, array $params = []): string => t($key, $params, 'element-relations');
+        $title = (string)$from;
+        return new JsonResponse([
+            'fromId' => (int)$from->id,
+            'siteId' => $siteId,
+            'elementType' => $from::class,
+            'fromHtml' => $chips->elementChipHtml($from, ['hyperlink' => false, 'autoReload' => false]),
+            'fromTitle' => $title,
+            'everywhere' => $everywhere,
+            'total' => $total,
+            'usages' => array_map(fn(array $usage): array => [
+                'id' => $usage['id'],
+                'html' => $chips->elementChipHtml($usage['element'], ['hyperlink' => false, 'showStatus' => true, 'autoReload' => false]),
+                'meta' => implode(' · ', array_filter([$usage['where'], $usage['field'], implode(', ', $usage['sites'])])),
+            ], $usages),
+            'listTotal' => $listTotal,
+            // the whole page ticked: "all in the list" preselected, the way "select all" is meant
+            'allTicked' => $this->request->boolean('allTicked'),
+            'texts' => [
+                'title' => $text('wizard-title', ['element' => $title]),
+                'step1' => $text('wizard-step1'),
+                'step1Hint' => $text('wizard-step1-hint', ['from' => $title, 'type' => $from::lowerDisplayName()]),
+                'choose' => $text('wizard-choose'),
+                'step2' => $text('wizard-step2'),
+                'everywhere' => $text('wizard-everywhere', ['count' => $total]),
+                'scopeTicked' => $text('wizard-scope-ticked', ['count' => count($usages)]),
+                'scopeList' => $text('wizard-scope-list', ['count' => $listTotal]),
+                'step2Hint' => $text('wizard-step2-hint', ['from' => $title]),
+                'all' => $text('wizard-all', ['count' => count($usages)]),
+                'step3' => $text('wizard-step3'),
+                'notChosen' => $text('wizard-review-not-chosen'),
+                'sites' => count($sites) > 1 ? $text('wizard-every-site', ['sites' => implode(', ', $sites)]) : '',
+                'revisionHint' => ElementRelationsField::revisionHintFor($from, $listTotal ? $listIds : $sourceIds),
+                'background' => $text('wizard-background'),
+                'summaryOne' => $text('wizard-summary-one', ['from' => $title, 'to' => '{to}']),
+                'summaryMany' => $text('wizard-summary-many', ['from' => $title, 'to' => '{to}', 'count' => '{count}']),
+                'summaryIncomplete' => $text('wizard-summary-incomplete'),
+                'submit' => $text('wizard-submit'),
+                'submitOne' => $text('wizard-submit-one'),
+                'submitMany' => $text('wizard-submit-many', ['count' => '{count}']),
+            ],
+        ]);
     }
 
     public function rollback(): Response
@@ -234,10 +259,9 @@ class ReplaceController
         $query = Usage::find()->allSites()->status(null)->drafts(null)->usesElement($from->id)->orderByDesc('elements.dateUpdated');
         $query->getQuery()->whereIntegerInRaw('elements.id', $ids); // as text: PostgreSQL binds at most 65,535 parameters
         $rows = [];
-        foreach ($query->all() as $element) { // one per element; its Site column names every site it uses $from in
-            if (!$element instanceof ElementInterface) {
-                continue;
-            }
+        /** @var list<ElementInterface> $elements elements, never arrays: the query is not asArray() */
+        $elements = $query->all();
+        foreach ($elements as $element) { // one per element; its Site column names every site it uses $from in
             $rows[] = [
                 'id' => (int)$element->id,
                 'element' => $element,
@@ -270,41 +294,29 @@ class ReplaceController
     }
 
     /**
-     * The rows of the field's list with these filters, as the user may see them: one per relating element and site,
-     * so an id repeats for each of its sites (a "place").
-     * @param array<string, mixed> $criteria
+     * The rows of the field's list as the request describes it (the index's own params: its token, search, status and
+     * filters), as the user may see them: one per relating element and site, so an id repeats for each of its sites.
+     * Craft builds the query, the way it does for the list's pages and its actions.
      * @return list<int>
      */
-    private function listRows(ElementInterface $from, array $criteria): array
+    private function listRows(): array
     {
-        $filter = $criteria['filterConfig'] ?? null;
-        unset($criteria['filterConfig']);
-        $query = Usage::find()->allSites()->status(null);
-        \CraftCms\Cms\Support\Typecast::configure($query, $criteria + ['usesElement' => $from->id]);
-        if (is_array($filter) && !empty($filter['conditionRules']) && is_array($filter['conditionRules'])) {
-            // the list's own condition (UsageCondition), which knows the stock rules of the types in this list
-            Usage::$listedTypes = Usage::typesUsing([(int)$from->id]);
-            $condition = Usage::createCondition();
-            $condition->forQuery = true;
-            /** @var array<array{class: string}|string> $rules a condition's rules as the filter HUD sends them */
-            $rules = $filter['conditionRules'];
-            $condition->setConditionRules($rules);
-            $condition->modifyQuery($query);
-            Usage::$listedTypes = null;
-        }
-        return array_values(array_map(intval(...), $query->ids()));
+        return array_values(array_map(intval(...), EmbeddedIndexViewModel::actionQuery(app(ElementIndexRequest::class))->ids()));
     }
 
     /**
-     * The list's filters from a request value (an array, or its JSON), only the params of LIST_CRITERIA.
-     * @return array<string, mixed>
+     * The element to replace and its site: the element of the field's list the request comes from (its index token),
+     * or the posted `fromId` in the posted site.
+     * @return array{ElementInterface|null, int}
      */
-    private function criteria(mixed $value): array
+    private function target(): array
     {
-        if (is_string($value)) {
-            $value = json_decode($value, true);
-        }
-        return is_array($value) ? array_intersect_key($value, array_flip(self::LIST_CRITERIA)) : [];
+        $token = $this->request->input('embeddedIndexToken');
+        $criteria = is_string($token) ? EmbeddedElementIndex::fromToken($token)?->getCriteria() : null;
+        $fromId = $criteria['usesElement'] ?? $this->request->input('fromId');
+        $siteId = $criteria['usesElementSite'] ?? $this->request->input('siteId');
+        $siteId = is_numeric($siteId) ? (int)$siteId : (int)Sites::getPrimarySite()->id;
+        return [is_numeric($fromId) ? Elements::getElementById((int)$fromId, null, $siteId) : null, $siteId];
     }
 
     /** @return list<int> the positive ids of a request value (a list, or one id) */

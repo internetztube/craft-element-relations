@@ -25,9 +25,11 @@ abstract class PlanJob extends Job
 
     abstract protected function processItem(mixed $item): void;
 
-    protected function after(): void {}
+    /** Once, after the last item. */
+    abstract protected function after(): void;
 
-    protected function afterBatch(): void {}
+    /** After each batch, the last one too. */
+    abstract protected function afterBatch(): void;
 
     /** Runs the batch from `itemOffset`; false when it stopped early and queued the rest. */
     protected function runBatch(): bool
@@ -53,6 +55,7 @@ abstract class PlanJob extends Job
         $this->afterBatch();
         if ($this->itemOffset < $total) {
             $next = clone $this;
+            $next->job = null; // the queue's own job of this batch (its container holds closures: not serializable)
             if ($this->job instanceof SyncJob) {
                 $next->handle();
             } else {

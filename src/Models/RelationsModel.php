@@ -275,12 +275,7 @@ class RelationsModel
 
     public function getIsUsedInSeomaticGlobalSettings(): bool
     {
-        foreach ($this->getGlobalUsages() as $usage) {
-            if ($usage->provider === 'seomatic') {
-                return true;
-            }
-        }
-        return false;
+        return array_any($this->getGlobalUsages(), fn(GlobalUsage $usage): bool => $usage->provider === 'seomatic');
     }
 
     /**

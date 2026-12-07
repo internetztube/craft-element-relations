@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Globale instellingen van SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Herbouwt de relatiecache van elk element, in wachtrijtaken. Gebruik dit na handmatige wijzigingen in de database.',
     'utility-form-rebuild-cache-button-label' => 'Cache herbouwen',
     'utility-form-rebuild-cache-success-notice' => 'Het herbouwen staat in de wachtrij.',

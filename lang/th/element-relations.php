@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'การตั้งค่าส่วนกลางของ SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'สร้างแคชความสัมพันธ์ของทุกองค์ประกอบใหม่ผ่านงานในคิว ใช้หลังจากแก้ไขฐานข้อมูลด้วยตนเอง',
     'utility-form-rebuild-cache-button-label' => 'สร้างแคชใหม่',
     'utility-form-rebuild-cache-success-notice' => 'เพิ่มการสร้างใหม่ลงในคิวแล้ว',

@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatic genel ayarları',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Her ögenin ilişki önbelleğini kuyruk işleriyle yeniden oluşturur. Veritabanında elle yapılan değişikliklerden sonra kullanın.',
     'utility-form-rebuild-cache-button-label' => 'Önbelleği yeniden oluştur',
     'utility-form-rebuild-cache-success-notice' => 'Yeniden oluşturma kuyruğa alındı.',

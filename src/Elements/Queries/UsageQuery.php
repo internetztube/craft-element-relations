@@ -425,13 +425,17 @@ class UsageQuery extends ElementQuery
         $key = $viewer->id . '|' . implode(',', $targetIds);
         // an element with thousands of usages means thousands of permission checks: kept in the data cache until
         // anything that could change the answer happens (see resetPermissionCache())
-        /** @var array{pairs: array<int, list<int>>} */
-        return self::$pairs[$key] ??= DependencyCache::remember(
+        if (isset(self::$pairs[$key])) {
+            return self::$pairs[$key];
+        }
+        /** @var array{pairs: array<int, list<int>>} $pairs */
+        $pairs = DependencyCache::remember(
             'element-relations:viewable:' . md5($key),
             600, // a safety net for what no event reports (a plugin's view rule that depends on something else)
             fn(): array => self::computeViewablePairs($targetIds, $viewer),
             new TagDependency([self::PERMISSION_CACHE_TAG]),
         );
+        return self::$pairs[$key] = $pairs;
     }
 
     /**
@@ -560,7 +564,7 @@ class UsageQuery extends ElementQuery
         }
         $rows = array_values(array_map(fn(\stdClass $row): array => ['id' => (int)$row->id, 'siteId' => (int)$row->siteId], $items));
         // the element type of each row (not selected by the base query, which Craft's search reuses as a subquery)
-        /** @var array<int, string> $types */
+        /** @var array<int, class-string<ElementInterface>> $types registered types only: the query lists no others */
         $types = $rows ? DB::table(Table::ELEMENTS)->whereIntegerInRaw('id', array_column($rows, 'id'))->pluck('type', 'id')->all() : [];
 
         $idsByTypeAndSite = [];
@@ -571,9 +575,6 @@ class UsageQuery extends ElementQuery
 
         $elements = [];
         foreach ($idsByTypeAndSite as $type => $sites) {
-            if (!is_subclass_of($type, ElementInterface::class)) {
-                continue;
-            }
             foreach ($sites as $siteId => $ids) {
                 $loaded = ElementRelations::find($type)->id($ids)->siteId($siteId)->status(null)->drafts(null)
                     ->provisionalDrafts(null)->revisions(null)->trashed(null)->all();

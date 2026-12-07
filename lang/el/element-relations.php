@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Γενικές ρυθμίσεις SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Ανακατασκευάζει την προσωρινή μνήμη συσχετίσεων κάθε στοιχείου, με εργασίες ουράς. Χρησιμοποιήστε το μετά από χειροκίνητες αλλαγές στη βάση δεδομένων.',
     'utility-form-rebuild-cache-button-label' => 'Ανακατασκευή προσωρινής μνήμης',
     'utility-form-rebuild-cache-success-notice' => 'Η ανακατασκευή μπήκε στην ουρά.',

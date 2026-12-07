@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'Ustawienia globalne SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Buduje ponownie pamięć podręczną relacji każdego elementu, w zadaniach kolejki. Użyj po ręcznych zmianach w bazie danych.',
     'utility-form-rebuild-cache-button-label' => 'Zbuduj ponownie pamięć podręczną',
     'utility-form-rebuild-cache-success-notice' => 'Ponowne budowanie dodano do kolejki.',

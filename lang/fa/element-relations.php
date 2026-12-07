@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'تنظیمات سراسری SEOmatic',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'کش روابط همه مؤلفه‌ها را در کارهای صف بازسازی می‌کند. پس از تغییرات دستی در پایگاه داده از آن استفاده کنید.',
     'utility-form-rebuild-cache-button-label' => 'بازسازی کش',
     'utility-form-rebuild-cache-success-notice' => 'بازسازی به صف اضافه شد.',

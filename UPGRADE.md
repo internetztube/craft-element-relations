@@ -98,6 +98,23 @@ Event::listen(function (FieldExtractorsResolving $event) {
 Extractors and replacers implement the same interfaces as before, with Craft 6's classes in their signatures
 (`CraftCms\Cms\Element\Contracts\ElementInterface`, `CraftCms\Cms\Field\Field`).
 
+## PHP and JavaScript: the control panel (Craft 6 beta)
+
+Craft 6.0.0-beta.3 removed the classic control panel (its JavaScript, CSS and the classic element index). The field,
+the replace wizard and the delete dialog are built on Craft's new one. If your code used these, it changes:
+
+| Before                                                        | Now                                                           |
+|---------------------------------------------------------------|---------------------------------------------------------------|
+| `Elements\Actions\ReplaceUsages`, `ReplaceRelations`, `ClientEventElementActions` | Craft's `ClientAction` with the browser events `element-relations:replace-usages` and `element-relations:replace-everywhere` (`ElementRelations::EVENT_REPLACE_USAGES`, `EVENT_REPLACE_EVERYWHERE`) |
+| `Elements\Conditions\UsesElementConditionRule`                | gone: the field's list is an `EmbeddedElementIndex` with the `usesElement` criteria (`ElementRelationsField::usageIndex()`) |
+| `Form\HtmlControl`                                            | `Ui\UsagesControl` (component `element-relations:usages`)     |
+| `GET actions/element-relations/replace/wizard` (HTML)         | `POST`, answers JSON                                          |
+| the templates `_field/filter-menu`, `_field/replace`, `_field/wizard` | `resources/js/cp.js`, loaded on every control panel page |
+| `ElementRelationsField::settingsForm()`, `formControl()`      | `settingsUi()`, `uiControl()` (Craft renamed its form API)    |
+
+To open the wizard from your own JavaScript: `window.ElementRelations.replace({ fromId, siteId, scope: 'everywhere' })`.
+It returns a promise with the result, or nothing when the user cancels.
+
 ## Fields and plugins
 
 Craft's own fields work as before: Entries, Assets, Users, Link, Matrix, Content Block, Addresses, user photos. Craft 6's

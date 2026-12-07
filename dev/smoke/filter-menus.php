@@ -52,22 +52,24 @@ return function (array $ctx): void {
         $all = Typecast::configure(Usage::find(), ['usesElement' => $target->id, 'allSites' => true, 'inSites' => null, 'status' => null, 'drafts' => null])->count();
         check($all === $model->getCountFast([]), 'inSites null ("All sites") lists every element once');
 
-        $html = withWebRequest(fn(): string => $field->inputHtmlFor($model, $target));
-        $menu = fn(string $param): bool => str_contains($html, 'data-param="' . $param . '"');
+        $usages = usagesOf($field, $model, $target);
+        $types = $usages['menus'][0] ?? null; // the only dropdown there is: no site dropdown, the field lists the element in the site it is edited in
         $inSite = $model->forTargetSite()->getCountsByType(); // what the field lists: the target in its own site
         if (count($inSite) > 1) {
             $multiType++;
-            $missing = array_filter(array_keys($inSite), fn(string $type): bool => !str_contains($html, 'data-value="' . $type . '"'));
-            check($menu('elementTypes') && !$missing, "$target: type dropdown lists the element types that use it (" . implode(', ', array_keys($inSite)) . ')');
-            check(str_contains($html, 'Entries <span class="badge">' . $inSite[Entry::class] . '</span>'), "$target: type dropdown shows counts as Craft badges");
+            $options = array_column($types['options'] ?? [], null, 'value');
+            check(($types['param'] ?? null) === 'elementTypes' && array_keys($options) === ['', ...array_keys($inSite)], "$target: type dropdown lists the element types that use it (" . implode(', ', array_keys($inSite)) . ')');
+            check(array_map(fn(array $option): int => $option['count'], array_slice($options, 1)) === $inSite && $options['']['count'] === count(listOf($usages)['data'] ?? []), "$target: type dropdown shows the count of each type, and of all");
+            $narrowed = listOf($usages, token: $options[Entry::class]['token'])['data'] ?? [];
+            check(count($narrowed) === $inSite[Entry::class] && count($narrowed) < $options['']['count'], "$target: choosing a type narrows the list to it");
         } else {
-            check(!$menu('elementTypes'), "$target: no type dropdown with a single element type");
+            check($types === null, "$target: no type dropdown with a single element type");
         }
-        check(!$menu('inSites'), "$target: no site dropdown: the field lists the element in the site it is edited in");
+        check(count($usages['menus']) <= 1, "$target: no site dropdown: the field lists the element in the site it is edited in");
     }
     check($multiType > 0, 'the asset is used by more than one element type (entries and the admin), so its list has the type dropdown');
     $b = Entry::find()->title('Page B')->one() ?? throw new RuntimeException('B');
-    check(!str_contains(withWebRequest(fn(): string => $field->inputHtmlFor($b->getFieldValue('relations'), $b)), 'data-param="elementTypes"'), 'Page B (entries only): no type dropdown');
+    check(usagesOf($field, $b->getFieldValue('relations'), $b)['menus'] === [], 'Page B (entries only): no type dropdown');
     Elements::deleteElement($viaAsset, true);
     flushQueue();
 };

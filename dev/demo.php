@@ -212,11 +212,18 @@ function ensureSection(string $handle, string $name, SectionType $sectionType, a
 /** A volume on Laravel's public disk (served from /storage, see `artisan storage:link`). */
 function ensureVolume(string $handle, string $name): Volume
 {
-    if ($volume = Volumes::getVolumeByHandle($handle)) {
+    // in every site: since Craft 6 beta a new volume's assets live only in the site they were saved in, and the German
+    // pages would lose their images
+    $all = \CraftCms\Cms\Element\Enums\PropagationMethod::All;
+    $volume = Volumes::getVolumeByHandle($handle);
+    if ($volume?->propagationMethod === $all) {
         return $volume;
     }
-    $volume = new Volume(['name' => $name, 'handle' => $handle, 'fsHandle' => 'public', 'subpath' => "demo-$handle", 'hasUrls' => true]);
-    $volume->setFieldLayout(layout(Asset::class, ['Content' => [new AltField(), 'usedIn']]));
+    if (!$volume) {
+        $volume = new Volume(['name' => $name, 'handle' => $handle, 'fsHandle' => 'public', 'subpath' => "demo-$handle", 'hasUrls' => true]);
+        $volume->setFieldLayout(layout(Asset::class, ['Content' => [new AltField(), 'usedIn']]));
+    }
+    $volume->propagationMethod = $all;
     Volumes::saveVolume($volume) or fail($volume);
     return Volumes::getVolumeByHandle($handle) ?? throw new RuntimeException("volume $handle");
 }
@@ -601,17 +608,8 @@ if ($phase === 'schema') {
     ensureSection('homepage', 'Homepage', SectionType::Single, [$home], '__home__');
     $journal = ensureSection('journal', 'Journal', SectionType::Channel, [$article, $photoEssay, $route, $review], 'journal/{slug}');
     $destinations = ensureSection('destinations', 'Destinations', SectionType::Structure, [$destination], 'destinations/{slug}');
-    $team = ensureSection('team', 'Team', SectionType::Channel, [$person], 'team/{slug}');
+    ensureSection('team', 'Team', SectionType::Channel, [$person], 'team/{slug}');
     ensureSection('company', 'Company', SectionType::Structure, [$page], 'company/{slug}');
-
-    // entries fields point at their sections (they exist only now)
-    foreach (['writtenBy' => $team, 'relatedArticles' => $journal, 'articles' => $journal, 'destinations' => $destinations] as $handle => $section) {
-        $f = field($handle);
-        if ($f->sources !== ["section:$section->uid"]) {
-            $f->sources = ["section:$section->uid"];
-            Fields::saveField($f) or fail($f);
-        }
-    }
 
     // index columns: "Used in" next to the file info, entry type, authors and dates for the journal (merged into
     // whatever source settings exist, Craft adds the sources not listed)
@@ -660,6 +658,17 @@ if ($phase === 'schema') {
 // ---------------------------------------------------------------------------------------------------------------
 Plugins::switchEdition('element-relations', 'pro');
 $deSite = Sites::getSiteByHandle('de') ?? throw new RuntimeException('de');
+
+// entries fields point at their sections, in this process: a field's source options are those of the process's start,
+// so the one that created the sections does not know them
+foreach (['writtenBy' => 'team', 'relatedArticles' => 'journal', 'articles' => 'journal', 'destinations' => 'destinations'] as $handle => $sectionHandle) {
+    $f = field($handle);
+    $section = Sections::getSectionByHandle($sectionHandle) ?? throw new RuntimeException($sectionHandle);
+    if ($f->sources !== ["section:$section->uid"]) {
+        $f->sources = ["section:$section->uid"];
+        Fields::saveField($f) or fail($f);
+    }
+}
 
 // photos by Frederic Köberl (unsplash.com/@internetztube), Unsplash ID => image path on images.unsplash.com
 $photo = function (string $file, string $title, string $unsplashId, string $imagePath, int $seed) {

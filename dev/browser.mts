@@ -133,7 +133,7 @@ export async function login(browser: Browser, baseUrl: string, username: string,
     await browser.send('Network.clearBrowserCookies');
     await open(browser, `${baseUrl}/admin/login`);
     const status = await evaluate(browser, `
-        const response = await fetch(Craft.getActionUrl('users/login'), {
+        const response = await fetch(Craft.actionUrl + '/users/login', {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': Craft.csrfTokenValue },
             body: JSON.stringify({ loginName: ${JSON.stringify(username)}, password: ${JSON.stringify(password)} }),
@@ -155,62 +155,62 @@ window.until = async (test, what, timeout = 15000) => {
         await sleep(100);
     }
 };
-/** The field's usage list (Craft's element index inside the Element Relations field). */
-window.fieldIndex = () => $('.element-relations .element-index').data('elementIndex');
-/** The page's element index (Entries, Assets, …). */
-window.pageIndex = () => $('#main .element-index, #content .element-index, .cp-content-view .element-index').not('.element-relations .element-index').first().data('elementIndex') ?? Craft.elementIndex;
-window.indexReady = async (index, what) => {
-    await sleep(150); // a request started just now may not have set isIndexBusy yet
-    await until(() => index && !index.isIndexBusy && index.view, what);
+/** Like querySelectorAll(), through shadow roots too (Craft 6's web components). */
+window.deep = (selector, root = document) => [...root.querySelectorAll(selector), ...[...root.querySelectorAll('*')].filter((e) => e.shadowRoot).flatMap((e) => deep(selector, e.shadowRoot))];
+window.$$ = (selector) => [...document.querySelectorAll(selector)].filter((e) => e.getClientRects().length > 0);
+window.byText = (selector, text) => deep(selector).filter((e) => e.getClientRects().length > 0 && e.textContent.trim() === text);
+/** The field's usage list (Craft's embedded element index inside the Element Relations field), and its rows. */
+window.fieldList = () => document.querySelector('.element-relations .element-index');
+window.fieldRows = () => [...document.querySelectorAll('.element-relations [data-index-id]')];
+/** Waits until an element index (default: the field's list) shows its rows. */
+window.listReady = async (what, list = () => fieldList()) => {
+    await until(() => list()?.querySelector('[data-index-id]'), what);
     await sleep(600);
 };
+/** Ticks a row of an element index. */
+window.tick = (row) => row.querySelector('input[type="checkbox"]').click();
 window.clickTab = (label) => {
-    const tab = [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim() === label);
+    const tab = byText('craft-tab, [role="tab"]', label)[0];
     if (!tab) throw new Error('No tab ' + label);
     tab.click();
 };
-window.$$ = (selector) => [...document.querySelectorAll(selector)].filter((e) => e.getClientRects().length > 0);
-window.byText = (selector, text) => $$(selector).filter((e) => e.textContent.trim() === text);
 /** A table column by its header label: the header cell and the cells below it. */
 window.column = (label) => {
-    const header = byText('th', label).find((th) => th.closest('table')?.querySelector('tbody tr'));
+    const header = $$('th').find((th) => th.textContent.trim().startsWith(label) && th.closest('table')?.querySelector('tbody tr'));
     if (!header) return [];
     const index = [...header.parentElement.children].indexOf(header);
     const rows = [...header.closest('table').querySelectorAll('tbody tr')];
     return [header, ...rows.map((row) => row.children[index]).filter(Boolean)];
 };
-/** Runs Craft's queue until the replacement or rollback is done (it runs as a queue job). */
+/** Posts to a controller action as the control panel does, and returns the JSON. */
+window.action = async (path, data = {}) => {
+    const response = await fetch(Craft.actionUrl.split('?')[0] + '/' + path, {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': Craft.csrfTokenValue },
+        body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error(path + ': HTTP ' + response.status + ' ' + (await response.text()).slice(0, 300));
+    return response.json();
+};
+/** Waits until the replacement or rollback is done (it runs as a queue job; the caller keeps a queue worker going). */
 window.waitForOperation = async (operationId) => {
     for (let i = 0; i < 120; i++) {
-        Craft.cp.runQueue?.();
-        const { data } = await Craft.sendActionRequest('POST', 'element-relations/replace/status', { data: { operationId } });
+        const data = await action('element-relations/replace/status', { operationId });
         if (data.done) return data;
         await sleep(1000);
     }
     throw new Error('Operation ' + operationId + ' did not finish');
 };
-/** The type dropdown's open menu (Garnish renders it at the end of the page). */
-window.typeMenu = () => $('[data-element-relations-menu][data-param="elementTypes"] .menubtn').data('menubtn')?.menu?.$container?.[0];
-window.visibleModal = () => $('.modal:visible').last().data('modal') ?? Garnish.Modal.visibleModal;
-/** The usage list's "Replace…" button, once usages are ticked. */
-window.replaceButton = () => $$('.element-relations button').find((button) => button.textContent.trim() === 'Replace…');
-/** The open replace wizard's slideout. */
-window.wizardSlideout = () => document.querySelector('.element-relations-wizard')?.closest('.slideout');
-/** Searches an index, ticks one element and runs an index action on it, then waits for the notice it answers with. */
-window.findAndRun = async (index, search, id, action, params, expect) => {
-    index.$search.val(search).trigger('input'); // like typing: Craft searches after a short pause
-    await sleep(900);
-    await indexReady(index, 'the search');
-    const row = document.querySelector('.elements table tbody tr[data-id="' + id + '"]');
-    if (!row) throw new Error('Not listed: ' + id);
-    index.view.elementSelect.selectItem($(row));
-    await sleep(300);
-    index.submitAction(action, params);
-    await until(() => $$('.notification').some((n) => expect.test(n.textContent)), 'the notice');
-    await sleep(500);
-};
-/** Texts of the notices on the page. */
-window.notices = () => $$('.notification').map((n) => n.textContent.replace(/\\s+/g, ' ').trim());
+/** The usage list's "Actions" menu, once usages are ticked, and its "Replace…" item. */
+window.actionsMenu = () => $$('.element-relations .bulk-actions-bar__actions craft-action-menu [slot="invoker"], .element-relations .bulk-actions-bar__actions craft-button')[0];
+window.replaceAction = () => deep('craft-action-item', document.querySelector('.element-relations')).find((item) => item.textContent.trim() === 'Replace…');
+/** The open replace wizard (Craft's modal around it), and its submit button. */
+window.wizard = () => document.querySelector('.element-relations-wizard')?.closest('.cp-modal');
+window.wizardSubmit = () => wizard()?.querySelector('craft-button[type="submit"]');
+/** Texts of Craft's notices (in the shadow DOM of <cp-messages>). */
+window.notices = () => deep('*', document.querySelector('#messages')).map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(' ')).filter(Boolean);
+/** The blockers in Craft's open delete dialog. */
+window.blockers = () => deep('.edm-blocker').filter((e) => e.getClientRects().length > 0);
 // index actions ask with the browser's confirm() (e.g. Delete): answered "OK" like the user would
 window.confirm = () => true;
 // trial and dev mode notices are not part of what the plugin looks like (Craft 6: a badge in the header bar)

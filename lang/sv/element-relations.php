@@ -28,7 +28,6 @@ return [
     'seomatic-global' => 'SEOmatics globala inställningar',
     'seomatic-content' => 'SEOmatic: {name}',
 
-    'utility-main-headline' => 'Element Relations',
     'utility-form-rebuild-cache-intro' => 'Återuppbygger relationscachen för alla element, i köjobb. Använd den efter manuella ändringar i databasen.',
     'utility-form-rebuild-cache-button-label' => 'Återuppbygg cachen',
     'utility-form-rebuild-cache-success-notice' => 'Återuppbyggnaden står i kö.',
