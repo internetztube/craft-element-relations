@@ -686,6 +686,8 @@ check($status === 400 && str_contains($encode($json['errors']['expiryDate'] ?? [
 check($status === 400 && str_contains($encode($json['errors']['postDate'] ?? []), 'can’t be scheduled') && $isLive($inUse), "edit page: scheduling it for later is refused (HTTP $status: " . substr($encode($json['errors'] ?? $json), 0, 300) . ')');
 [$status, , $json] = $editorHttp->action('elements/save', ['elementId' => $inUse->id, 'siteId' => $inUse->siteId, 'enabledForSite' => false]);
 check($status === 400 && str_contains($encode($json['errors']['enabled'] ?? []), 'can’t be disabled for') && $isLive($inUse), "edit page: disabling it for this site is refused, naming the site (HTTP $status: " . substr($encode($json['errors'] ?? $json), 0, 300) . ')');
+[$status, , $json] = $editorHttp->action('elements/save', ['elementId' => $inUse->id, 'siteId' => $inUse->siteId, 'title' => (string)$inUse->title]);
+check($status === 200 && $isLive($inUse), "edit page: a save that takes nothing offline goes through (HTTP $status: " . substr($encode($json['errors'] ?? []), 0, 200) . ')');
 /**
  * @param array<string, mixed> $params
  * @return array{0: int, 1: string, 2: array<array-key, mixed>}

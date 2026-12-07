@@ -363,7 +363,7 @@ try {
         check(/can’t be disabled for English\. 33 live elements use it there/.test(dis.notice), `Disabled: “${dis.notice.slice(0, 120)}…”`);
     });
 
-    await scenario('editor: the edit page refuses disabling, but saves otherwise', async () => {
+    await scenario('editor: the edit page refuses disabling', async () => {
         await as('jonas');
         await visit(demo.hongKong.path);
         /** Sets the English site's switch, clicks Save, and returns what the page says. */
@@ -389,11 +389,7 @@ try {
         `);
         const refused = await save(false);
         check(/can’t be disabled for English\. 33 live elements use it there/.test(refused.text) && !refused.notices.some((n) => /saved/i.test(n)), `disabling Hong Kong for English is refused: “${refused.text.slice(0, 120)}”`);
-        await visit(demo.hongKong.path);
-        const saved = await save(true);
-        await visit(demo.hongKong.path);
-        const live: boolean = await run(`await until(() => deep('craft-switch').length, 'the page'); return deep('craft-switch').find((s) => s.getAttribute('name') === 'enabledForSite[${demo.siteId}]').checked;`);
-        check(saved.notices.some((n) => /saved/i.test(n)) && live, `a plain save still works and Hong Kong stays live: “${saved.notices.find((n) => /saved/i.test(n)) ?? saved.notices.join(' | ')}”`);
+        // (that a save which takes nothing offline goes through is checked over HTTP, in the e2e suite)
     });
 
     await scenario('editor: a usage opens in Craft’s slideout editor on double-click', async () => {
